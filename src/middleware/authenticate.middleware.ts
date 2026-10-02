@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import argon2 from "argon2";
 import { AccessTokenService } from "../service/accessToken.service.js";
 import type { SessionRepository } from "../repository/session.repository.js";
 
@@ -44,6 +45,30 @@ export class Authenticate {
 
     request.userId = session.userId;
     request.sessionId = session.id;
+  }
+
+  async authenticateRefresh(request: FastifyRequest, reply: FastifyReply) {
+    const refreshToken = request.cookies["refresh_token"];
+    if (!refreshToken) {
+      return reply.code(401).send({ error: "Unauthorized, no refresh token provided" });
+    }
+
+    const session = await this.sessionRepository.findActiveWithRefreshTokens();
+    let matchedSession: (typeof session)[number] | undefined;
+
+    for (const candidate of session) {
+      if (candidate.refreshTokenHash && await argon2.verify(candidate.refreshTokenHash, refreshToken)) {
+        matchedSession = candidate;
+        break;
+      }
+    }
+
+    if (!matchedSession) {
+      return reply.code(401).send({ error: "Unauthorized, invalid refresh token" });
+    }
+
+    request.userId = matchedSession.userId;
+    request.sessionId = matchedSession.id;
   }
 
   async verifySudoMode(request: FastifyRequest, reply: FastifyReply) {

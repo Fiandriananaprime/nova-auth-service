@@ -78,5 +78,20 @@ export class AccountController {
         return reply.status(204).send();
     }
 
+    async getSecurityInfo(request: FastifyRequest, reply: FastifyReply) {
+        if (!request.userId) throw new UnauthorizedError("Unauthorized");
+
+        const security = await this.userService.getSecurityInfo(request.userId);
+        if (!security) throw new UnauthorizedError("Unauthorized");
+
+        return reply.status(200).send({
+            twoFactorEnabled: security.twoFactorSettings?.enabled ?? false,
+            emailVerified: security.emailVerified,
+            phoneVerified: security.phoneVerified,
+            passwordLastChangedAt: null,
+            lastLoginAt: security.lastLoginAt?.toISOString() ?? null,
+        });
+    }
+
     
 }

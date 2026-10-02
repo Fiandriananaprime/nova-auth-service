@@ -27,6 +27,18 @@ export const authRoute = (
       userControler.login.bind(userControler),
     );
 
+    router.post(
+      "/auth/refresh",
+      { preHandler: [authenticate.authenticateRefresh.bind(authenticate), requireCsrf] },
+      userControler.refresh.bind(userControler),
+    );
+
+    router.post(
+      "/auth/logout",
+      { preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf] },
+      userControler.logout.bind(userControler),
+    );
+
     router.get(
       "/auth/csrf",
       { preHandler: authenticate.authenticate.bind(authenticate) },

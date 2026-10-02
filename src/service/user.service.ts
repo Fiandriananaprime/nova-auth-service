@@ -166,4 +166,9 @@ export class UserService {
       emailVerified: user.emailVerified,
       phoneVerified: user.phoneVerified,
     };
-  }}
+  }
+
+  async getSecurityInfo(userId: string) {
+    return this.userRepository.getSecurityInfo(userId);
+  }
+}

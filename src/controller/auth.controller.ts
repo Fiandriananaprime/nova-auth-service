@@ -74,6 +74,48 @@ export class AuthController {
     return reply.status(200).send(user);
   }
 
+  async refresh(request: FastifyRequest, reply: FastifyReply) {
+    const refreshToken = request.cookies["refresh_token"];
+    if (!refreshToken) throw new UnauthorizedError("Refresh token missing");
+
+    const session = await this.sessionService.refreshSession(refreshToken);
+    const secure = process.env["NODE_ENV"] === "production";
+
+    reply
+      .setCookie("access_token", session.accessToken, {
+        httpOnly: true,
+        secure,
+        sameSite: "lax",
+        path: "/",
+      })
+      .setCookie("refresh_token", session.refreshToken, {
+        httpOnly: true,
+        secure,
+        sameSite: "lax",
+        path: "/auth",
+      });
+
+    return reply.status(200).send({
+      user: session.user,
+      expiresAt: session.session.expiresAt.toISOString(),
+    });
+  }
+
+  async logout(request: FastifyRequest, reply: FastifyReply) {
+    if (!request.sessionId) throw new UnauthorizedError("Session missing");
+
+    await this.sessionService.revokeSession(request.sessionId);
+    await this.accessTokenService.revoke(request.cookies["access_token"] ?? "", "access");
+    await new CsrfService().delete(request.sessionId);
+
+    reply
+      .clearCookie("access_token", { path: "/" })
+      .clearCookie("refresh_token", { path: "/auth" })
+      .clearCookie("sudo_mode", { path: "/api/account" });
+
+    return reply.status(204).send();
+  }
+
   async resendEmailVerification(request: FastifyRequest, reply: FastifyReply) {
     if(!request.userId) throw new UnauthorizedError("Unauthorized");
     return this.sendVerificationCode(request, reply, VerificationChannel.email, VerificationPurpose.email_verification);

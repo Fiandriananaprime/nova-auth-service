@@ -102,4 +102,39 @@ export class SessionService {
     const result = await this.sessionRepository.revokeAllByUserId(userId);
     if(!result) throw new UserNotFoundError(`No active sessions found for user: ${userId}`);
   }
+
+  async refreshSession(refreshToken: string) {
+    const sessions = await this.sessionRepository.findActiveWithRefreshTokens();
+    let matchedSession: (typeof sessions)[number] | undefined;
+
+    for (const session of sessions) {
+      if (session.refreshTokenHash && await argon2.verify(session.refreshTokenHash, refreshToken)) {
+        matchedSession = session;
+        break;
+      }
+    }
+
+    if (!matchedSession) {
+      throw new UserNotFoundError("Invalid refresh token");
+    }
+
+    const nextRefreshToken = randomBytes(64).toString("hex");
+    const nextRefreshTokenHash = await argon2.hash(nextRefreshToken);
+    await this.sessionRepository.updateRefreshToken(matchedSession.id, nextRefreshTokenHash);
+
+    const { accessToken, expiresIn } = await this.accessTokenService.create({
+      userId: matchedSession.userId,
+      sessionId: matchedSession.id,
+      purpose: "access",
+    });
+    const user = await this.userRepository.findById(matchedSession.userId);
+
+    return {
+      accessToken,
+      accessTokenExpiresIn: expiresIn,
+      refreshToken: nextRefreshToken,
+      session: matchedSession,
+      user,
+    };
+  }
 }

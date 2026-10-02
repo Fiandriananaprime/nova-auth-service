@@ -122,4 +122,18 @@ export class UserRepository {
             data: { password: passwordHash },
         });
     }
+
+    async getSecurityInfo(id: string) {
+        return prisma.user.findUnique({
+            where: { id },
+            select: {
+                emailVerified: true,
+                phoneVerified: true,
+                lastLoginAt: true,
+                twoFactorSettings: {
+                    select: { enabled: true },
+                },
+            },
+        });
+    }
 }
