@@ -56,6 +56,32 @@ export class AuthService {
     return safeUser;
   }
 
+  async requestPasswordReset(userId: string, identifier: string) {
+    const securityInfo = await this.userRepository.getSecurityInfo(userId);
+    if(!securityInfo) throw new UserNotFoundError();
+
+    if(!securityInfo.twoFactorSettings?.enabled){
+      if(identifier.includes("@")){
+        await this.sendEmailCode(userId, VerificationPurpose.reset_password);
+      }
+      else{
+        await this.sendPhoneCode(userId, VerificationPurpose.reset_password);
+      }
+    }
+  }
+
+  async resetPassword(userId: string, code: string, newPassword: string, channel: VerificationChannel) {
+    if(channel === VerificationChannel.email){
+      await this.verifyEmailCode(userId, code, VerificationPurpose.reset_password);
+    }
+    else{
+      await this.verifyPhoneCode(userId, code, VerificationPurpose.reset_password);
+    }
+
+    const hashedPassword = await argon2.hash(newPassword);
+    await this.userRepository.updatePassword(userId, hashedPassword);
+  }
+
   async sendEmailCode(userId: string, purpose: VerificationPurpose) {
     const user = await this.userRepository.findById(userId);
     if (!user) throw new UserNotFoundError();

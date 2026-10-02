@@ -55,6 +55,7 @@ enum VerificationPurpose {
   email_verification
   phone_verification
   two_factor
+  reset_password
   email_change
   phone_change
   sudo

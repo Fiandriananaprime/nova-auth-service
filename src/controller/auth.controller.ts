@@ -116,6 +116,41 @@ export class AuthController {
     return reply.status(204).send();
   }
 
+  async forgotPassword(request: FastifyRequest<{Body: {identifier: string}}>, reply: FastifyReply) {
+    const identifier = request.body.identifier;
+    let user;
+    if (identifier.includes("@")) {
+      user = await this.userService.findByEmail(identifier);
+    } else {
+      user = await this.userService.findByPhone(identifier);
+    }
+    if(!user) return reply.status(202).send({"message": "Password reset code has been sent."});
+
+    await this.authService.requestPasswordReset(user.userId,identifier);
+
+    const verificationSession = await this.sessionService.createVerificationSession(user.userId)
+
+    if(verificationSession.accessToken) {
+      reply.setCookie("verification_token",verificationSession.accessToken,{
+        httpOnly:true,
+        secure: process.env["NODE_ENV"] === "production",
+        sameSite:"lax",
+        path: "/"
+      })
+    }
+    return reply.status(202).send({"message": "Password reset code has been sent."});
+  }
+
+  async resetPassword(request: FastifyRequest<{Body:{newPassword: string, code: string, channel: string}}>, reply: FastifyReply) {
+    const userId = request.userId;
+    if(!userId) throw new UnauthorizedError("Unauthorized");
+    const { newPassword, code, channel } = request.body;
+
+    await this.authService.resetPassword(userId, newPassword, code, channel as VerificationChannel);
+
+    return reply.status(200).send({ message: "Password reset successfully" });
+  }
+
   async resendEmailVerification(request: FastifyRequest, reply: FastifyReply) {
     if(!request.userId) throw new UnauthorizedError("Unauthorized");
     return this.sendVerificationCode(request, reply, VerificationChannel.email, VerificationPurpose.email_verification);

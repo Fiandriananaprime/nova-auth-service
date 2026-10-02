@@ -39,6 +39,17 @@ export const authRoute = (
       userControler.logout.bind(userControler),
     );
 
+    router.post<{Body: {identifier: string}}>(
+      "/auth/forgot-password",
+      userControler.forgotPassword.bind(userControler),
+    );
+
+    router.post<{Body:{newPassword: string, code: string,channel: string}}>(
+      "/auth/password/reset",
+      { preHandler: [verification.authenticate.bind(verification), requireCsrf] },
+      userControler.resetPassword.bind(userControler),
+    );
+
     router.get(
       "/auth/csrf",
       { preHandler: authenticate.authenticate.bind(authenticate) },
