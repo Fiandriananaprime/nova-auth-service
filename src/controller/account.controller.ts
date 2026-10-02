@@ -3,7 +3,7 @@ import type { UserService } from "../service/user.service.js";
 import { UnauthorizedError } from "../errorHandler/InvalidCredentialError.js";
 import type { AuthService } from "../service/auth.service.js";
 import type { SessionService } from "../service/session.service.js";
-import { VerificationPurpose } from "../dto/VerificationCodeSchema.js";
+import { VerificationPurpose } from "../types/verification.js";
 
 export class AccountController {
     constructor(

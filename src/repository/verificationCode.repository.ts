@@ -1,8 +1,8 @@
 import { prisma } from "../database/prisma.js"
 import { Prisma } from "../generated/prisma/index.js"
-import { VerificationPurpose } from "../dto/VerificationCodeSchema.js"
+import { VerificationPurpose } from "../types/verification.js"
 
-import type { CreateVerificationCode } from "../dto/VerificationCodeSchema.js"
+import type { CreateVerificationCode } from "../types/verification.js"
 
 export class VerificationCodeRepository {
     

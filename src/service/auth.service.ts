@@ -14,7 +14,7 @@ import {
 
 import type { VerificationCodeService } from "./verificationCode.service.js";
 
-import { VerificationChannel, VerificationPurpose } from "../dto/VerificationCodeSchema.js";
+import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
 import type { VerificationCodeRepository } from "../repository/verificationCode.repository.js";
 import { UserNotFoundError } from "../errorHandler/UserError.js";
 import type { MobileMoneyVerificationClient } from "../client/mobileMoneyVerification.client.js";
@@ -32,10 +32,17 @@ export class AuthService {
   ) {}
 
   async login(data: {
-    email: string;
+    identifier: string;
     password: string;
   }) {
-    const user = await this.userRepository.findByEmail(data.email);
+    let user;
+    if ( data.identifier.includes("@") ) {
+       user = await this.userRepository.findByEmail(data.identifier);
+       if (user && !user.emailVerified) throw new EmailNotVerifiedError();
+    } else {
+       user = await this.userRepository.findByPhone(data.identifier);
+        if (user && !user.phoneVerified) throw new EmailNotVerifiedError();
+    }
 
     if (!user) {
       throw new InvalidCredentialsError();
@@ -45,10 +52,6 @@ export class AuthService {
 
     if (!validPassword) {
       throw new InvalidCredentialsError();
-    }
-
-    if (!user.emailVerified) {
-      throw new EmailNotVerifiedError();
     }
 
     const { password, ...safeUser } = user;

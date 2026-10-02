@@ -8,7 +8,6 @@ export type CreateVerificationCode = {
   consumedAt?: Date;
 };
 
-
 export enum VerificationChannel {
   email = "email",
   phone = "phone",
@@ -21,5 +20,5 @@ export enum VerificationPurpose {
   reset_password = "reset_password",
   email_change = "email_change",
   phone_change = "phone_change",
-  sudo = "sudo"
+  sudo = "sudo",
 }

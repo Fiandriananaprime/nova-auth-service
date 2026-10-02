@@ -4,7 +4,7 @@ import {
   VerificationChannel,
   VerificationPurpose,
   type CreateVerificationCode,
-} from "../dto/VerificationCodeSchema.js";
+} from "../types/verification.js";
 
 import { VerificationCodeRepository } from "../repository/verificationCode.repository.js";
 import { EventService } from "./event.service.js";

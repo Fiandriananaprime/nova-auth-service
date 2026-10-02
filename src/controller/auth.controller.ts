@@ -1,14 +1,15 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { UserService } from "../service/user.service.js";
 import { AuthService } from "../service/auth.service.js";
-import type { RegisterRequest, LoginRequest } from "@Fiandriananaprime/nova_api_type";
 import { SessionService } from "../service/session.service.js";
 import { parseUserAgent } from "../utils/user-agent.js";
 import { CsrfService } from "../service/csrf.service.js";
 import { UnauthorizedError } from "../errorHandler/InvalidCredentialError.js";
-import { VerificationChannel, VerificationPurpose } from "../dto/VerificationCodeSchema.js";
+import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
 import { ensureRedisConnection, redis } from "../database/redis.js";
 import { AccessTokenService } from "../service/accessToken.service.js";
+import type { LoginRequest } from "../types/session.js";
+import type { RegisterRequest } from "../types/user.js";
 
 export class AuthController {
   constructor(

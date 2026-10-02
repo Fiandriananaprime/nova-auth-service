@@ -1,3 +1,9 @@
+export interface LoginRequest {
+  identifier: string;
+  password: string;
+  remember?: boolean;
+}
+
 export interface Session {
   id: string;
   device: string;

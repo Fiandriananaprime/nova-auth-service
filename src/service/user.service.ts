@@ -3,12 +3,12 @@ import argon2 from "argon2";
 import { prisma } from "../database/prisma.js";
 import { UserAlreadyExists, UserNotFoundError } from "../errorHandler/UserError.js";
 
-import type { RegisterRequest } from "../dto/UserSchema.js";
+import type { RegisterRequest } from "../types/user.js";
 
 import { UserRepository } from "../repository/user.repository.js";
 import { UserClient } from "../client/user.client.js";
 import { VerificationCodeService } from "./verificationCode.service.js";
-import { VerificationChannel, VerificationPurpose } from "../dto/VerificationCodeSchema.js";
+import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
 import type { AuthMe } from "../types/user.js";
 import { LowStrengthPasswordError } from "../errorHandler/InvalidCredentialError.js";
 
@@ -29,7 +29,9 @@ export class UserService {
     );
   }
   async createUser(data: RegisterRequest) {
-    const existingUser = await this.userRepository.findByEmail(data.email);
+    let existingUser;
+    if(data.email)  existingUser = await this.userRepository.findByEmail(data.email);
+    if(data.phone) existingUser = await this.userRepository.findByPhone(data.phone);
 
     if (existingUser) {
       throw new UserAlreadyExists();
@@ -38,7 +40,8 @@ export class UserService {
     const user = await this.userClient.createUser({
       firstName: data.firstName,
       lastName: data.lastName,
-      email: data.email,
+      email: data.email ?? null,
+      phone: data.phone ?? null,
     });
     
     if(!this.isStrongPassword(data.password)){
@@ -53,8 +56,9 @@ export class UserService {
           id: user.id,
         firstName: data.firstName,
         lastName: data.lastName,
-        email: data.email,
-          password: passwordHash,
+        email: data.email ?? null,
+        phone: data.phone ?? null,
+        password: passwordHash,
           role: "buyer"
         });
 

@@ -1,6 +1,6 @@
 import { prisma } from "../database/prisma.js";
 import { Prisma } from "../generated/prisma/index.js";
-import type { createUserDto } from "../dto/UserSchema.js";
+import type { CreateUserDto } from "../types/user.js";
 
 export class UserRepository {
 
@@ -34,9 +34,9 @@ export class UserRepository {
     }
     
 
-    async createUser(tx:Prisma.TransactionClient,data:createUserDto) {
+    async createUser(tx:Prisma.TransactionClient,data:CreateUserDto) {
 
-        const {id, firstName, lastName, email,password,role } = data
+        const {id, firstName, lastName, email,password,role,phone } = data
         
         return tx.user.create({
             data: {
@@ -45,6 +45,7 @@ export class UserRepository {
                 lastName,
                 role,
                 email,
+                phone,
                 password,
             },
             select: {

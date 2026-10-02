@@ -50,7 +50,8 @@ export class UserClient {
   async createUser(data: {
     firstName: string;
     lastName: string;
-    email: string;
+    email: string | null;
+    phone: string | null;
   }): Promise<UserClientResponse> {
     const response = await fetch(`${this.baseUrl}/internal/users`, {
       method: "POST",
