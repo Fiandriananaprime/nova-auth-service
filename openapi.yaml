@@ -64,12 +64,64 @@ paths:
             Set-Cookie:
               schema: { type: string }
         '401': { description: Invalid credentials or unverified email }
+  /api/auth/forgot-password:
+    post:
+      tags: [Auth]
+      operationId: requestPasswordReset
+      summary: Request a password reset code
+      description: Sends a reset code to the email address or phone number identified by the request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '202':
+          description: Password reset request accepted
+          headers:
+            Set-Cookie:
+              description: Verification session cookie used by the reset endpoint.
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: { type: string, example: Password reset code has been sent. }
+        '400': { description: Invalid identifier }
+  /api/auth/password/reset:
+    post:
+      tags: [Auth]
+      operationId: resetPassword
+      summary: Reset a password with a verification code
+      security: [{ verificationCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+      responses:
+        '200':
+          description: Password reset successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message: { type: string, example: Password reset successfully }
+        '400': { description: Invalid or expired reset code }
+        '401': { description: Access session required }
+        '403': { description: Invalid CSRF token }
   /api/auth/csrf:
     get:
       tags: [Auth]
       operationId: getCsrf
-      summary: Get a CSRF token for a verification session
-      security: [{ verificationCookie: [] }]
+      summary: Get a CSRF token for an authenticated access session
+      security: [{ accessCookie: [] }]
       responses:
         '200':
           description: CSRF token
@@ -96,6 +148,34 @@ paths:
                 required: [csrfToken]
                 properties: { csrfToken: { type: string } }
         '401': { description: Access session required }
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshSession
+      summary: Rotate the access and refresh token cookies
+      security: [{ refreshCookieAuth: [], csrfHeader: [] }]
+      responses:
+        '200':
+          description: Access and refresh cookies renewed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthRefreshResponse'
+          headers:
+            Set-Cookie:
+              schema: { type: array, items: { type: string } }
+        '401': { description: Invalid or expired refresh token }
+        '403': { description: Invalid CSRF token }
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoke the current session and clear authentication cookies
+      security: [{ accessCookie: [], csrfHeader: [] }]
+      responses:
+        '204': { description: Session revoked and cookies cleared }
+        '401': { description: Access session required }
+        '403': { description: Invalid CSRF token }
   /api/auth/email/send-verification:
     post:
       tags: [Auth]
@@ -211,6 +291,20 @@ paths:
         '204': { description: Sudo verification accepted }
         '400': { description: Invalid or expired code }
         '403': { description: Invalid CSRF token }
+  /api/account/security:
+    get:
+      tags: [Auth]
+      operationId: getAccountSecurity
+      summary: Get account security settings
+      security: [{ accessCookie: [] }]
+      responses:
+        '200':
+          description: Account security settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecuritySettings'
+        '401': { description: Access session required }
   /internal/validate:
     post:
       tags: [Internal]
@@ -316,10 +410,19 @@ paths:
 
 components:
   securitySchemes:
+    accessCookie:
+      type: apiKey
+      in: cookie
+      name: access_token
+      description: HttpOnly access-token cookie.
     verificationCookie:
       type: apiKey
       in: cookie
       name: verification_token
+    refreshCookieAuth:
+      type: apiKey
+      in: cookie
+      name: refresh_token
     csrfHeader:
       type: apiKey
       in: header
@@ -415,12 +518,17 @@ components:
     RegisterRequest:
       type: object
       additionalProperties: false
-      required: [firstName, lastName, email, password]
+      required: [firstName, lastName, password]
+      anyOf:
+        - required: [email]
+        - required: [phone]
       properties:
         firstName: { type: string, minLength: 1, maxLength: 100 }
         lastName: { type: string, minLength: 1, maxLength: 100 }
         email: { type: string, format: email }
+        phone: { type: string }
         password: { type: string, minLength: 8, maxLength: 100 }
+
     LoginRequest:
       type: object
       additionalProperties: false
@@ -429,12 +537,46 @@ components:
         email: { type: string, format: email }
         password: { type: string }
         remember: { type: boolean, default: false }
+        
     VerificationCodeRequest:
       type: object
       additionalProperties: false
       required: [code]
       properties:
         code: { type: string, minLength: 6, maxLength: 6 }
+    ForgotPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [identifier]
+      properties:
+        identifier:
+          type: string
+          description: Email address or phone number of the account.
+    PasswordResetRequest:
+      type: object
+      additionalProperties: false
+      required: [newPassword, code, channel]
+      properties:
+        newPassword: { type: string, format: password, minLength: 8, maxLength: 100 }
+        code: { type: string, pattern: '^[0-9]{6}$' }
+        channel: { type: string, enum: [email, phone] }
+    AuthRefreshResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        expiresAt:
+          type: string
+          format: date-time
+    SecuritySettings:
+      type: object
+      required: [twoFactorEnabled, emailVerified, phoneVerified, passwordLastChangedAt, lastLoginAt]
+      properties:
+        twoFactorEnabled: { type: boolean }
+        emailVerified: { type: boolean }
+        phoneVerified: { type: boolean }
+        passwordLastChangedAt: { type: string, format: date-time, nullable: true }
+        lastLoginAt: { type: string, format: date-time, nullable: true }
     HealthResponse:
       type: object
       required: [status]
