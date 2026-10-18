@@ -116,8 +116,22 @@ export class TwoFactorService {
         if(!setting) throw new UserNotFoundError();
         if(!setting.enabled) throw new TwoFactorSetupExpiredError();
         const recoveryCodes = await this.twoFactorRepository.findRecoveryCodes(userId);
-        const matchingCode = recoveryCodes.find(async (recoveryCode) => await argon2.verify(recoveryCode.codeHash, code));
+        let matchingCode: (typeof recoveryCodes)[number] | undefined;
+        for (const recoveryCode of recoveryCodes) {
+            if (await argon2.verify(recoveryCode.codeHash, code)) {
+                matchingCode = recoveryCode;
+                break;
+            }
+        }
         if(!matchingCode) throw new InvalidTwoFactorCodeError(401);
-        await this.twoFactorRepository.deleteRecoveryCodes(matchingCode.id);
+        await this.twoFactorRepository.deleteRecoveryCode(matchingCode.id);
+    }
+
+    async verifyTotpCode(userId: string, code: string) {
+        const setting = await this.twoFactorRepository.findByUserId(userId);
+        if (!setting?.enabled) throw new TwoFactorSetupExpiredError();
+        if (!/^\\d{6}$/.test(code)) throw new InvalidTwoFactorCodeError(400);
+        const secret = this.encryptionService.decrypt(setting.secret);
+        if (!(await verify({ secret, token: code }))) throw new InvalidTwoFactorCodeError(401);
     }
 }

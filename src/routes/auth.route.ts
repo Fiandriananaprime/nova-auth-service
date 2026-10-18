@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AuthController } from "../controller/auth.controller.js";
 import { Authenticate } from "../middleware/authenticate.middleware.js";
-import { createUserSchema, requestLogin, requestVerify } from "../schema/user.schema.js";
+import { createUserSchema, requestLogin, requestVerify, requestForgotPassword, requestSudoMethod, requestSudoVerify, requestPasswordReset } from "../schema/user.schema.js";
 
 import { requireCsrf } from "../middleware/csrf.middleware.js";
 
@@ -39,14 +39,15 @@ export const authRoute = (
       userControler.logout.bind(userControler),
     );
 
-    router.post<{Body: {identifier: string}}>(
+    router.post<{Body: {identifier: string; method?: "email" | "phone" | "totp" | "recovery_code"}}>(
       "/auth/forgot-password",
+      { schema: { body: requestForgotPassword } },
       userControler.forgotPassword.bind(userControler),
     );
 
-    router.post<{Body:{newPassword: string, code: string,channel: string}}>(
+    router.post<{Body:{newPassword: string, code: string,channel: "email" | "phone" | "totp" | "recovery_code"}}>(
       "/auth/password/reset",
-      { preHandler: [verification.authenticate.bind(verification), requireCsrf("verification")] },
+      { schema: { body: requestPasswordReset }, preHandler: [verification.authenticate.bind(verification), requireCsrf("verification")] },
       userControler.resetPassword.bind(userControler),
     );
 
@@ -97,14 +98,14 @@ export const authRoute = (
        preHandler: authenticate.authenticate.bind(authenticate)},
        userControler.getCurrentUser.bind(userControler))
 
-    router.post<{Params: {channel: string}}>("/auth/sudo/:channel", 
-      { preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")] },
+    router.post<{Body: {method: "email" | "phone" | "totp" | "recovery_code"}}>("/auth/sudo", 
+      { schema: { body: requestSudoMethod }, preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")] },
       userControler.sendSudoVerification.bind(userControler)
     );
 
-    router.post<{Params: {channel: string}; Body: {code: string}}>("/auth/sudo/:channel/verify", 
+    router.post<{Body: {code: string; method: "email" | "phone" | "totp" | "recovery_code"}}>("/auth/sudo/verify", 
       {
-        schema: { body: requestVerify },
+        schema: { body: requestSudoVerify },
         preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")],
       },
       userControler.verifySudoCode.bind(userControler),

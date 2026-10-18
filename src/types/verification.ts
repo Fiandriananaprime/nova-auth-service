@@ -13,6 +13,8 @@ export enum VerificationChannel {
   phone = "phone",
 }
 
+export type Channel = "email" | "phone" | "totp" | "recovery_code";
+
 export enum VerificationPurpose {
   email_verification = "email_verification",
   phone_verification = "phone_verification",

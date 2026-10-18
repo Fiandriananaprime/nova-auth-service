@@ -257,37 +257,41 @@ paths:
         '204': { description: Phone verified }
         '400': { description: Invalid or expired code }
         '403': { description: Invalid CSRF token }
-  /api/auth/sudo/{channel}:
+  /api/auth/sudo:
     post:
       tags: [Auth]
       operationId: sendSudoVerification
       summary: Send a sudo verification code
       security: [{ accessCookie: [], csrfHeader: [] }]
-      parameters:
-        - name: channel
-          in: path
-          required: true
-          schema: { type: string, enum: [email, phone] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
+              properties:
+                method: { type: string, enum: [email, phone, totp, recovery_code] }
       responses:
         '204': { description: Sudo verification code queued }
         '400': { description: Unsupported verification channel }
         '403': { description: Invalid CSRF token }
-  /api/auth/sudo/{channel}/verify:
+  /api/auth/sudo/verify:
     post:
       tags: [Auth]
       operationId: verifySudo
       summary: Verify a sudo security code
       security: [{ accessCookie: [], csrfHeader: [] }]
-      parameters:
-        - name: channel
-          in: path
-          required: true
-          schema: { type: string, enum: [email, phone] }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/VerificationCodeRequest' }
+            schema:
+              type: object
+              required: [method, code]
+              properties:
+                method: { type: string, enum: [email, phone, totp, recovery_code] }
+                code: { type: string, minLength: 6, maxLength: 8 }
       responses:
         '204': { description: Sudo verification accepted }
         '400': { description: Invalid or expired code }
@@ -568,14 +572,15 @@ components:
         identifier:
           type: string
           description: Email address or phone number of the account.
+        method: { type: string, enum: [email, phone, totp, recovery_code] }
     PasswordResetRequest:
       type: object
       additionalProperties: false
       required: [newPassword, code, channel]
       properties:
         newPassword: { type: string, format: password, minLength: 8, maxLength: 100 }
-        code: { type: string, pattern: '^[0-9]{6}$' }
-        channel: { type: string, enum: [email, phone] }
+        code: { type: string, minLength: 6, maxLength: 8, pattern: '^[0-9]{6}([0-9]{2})?$' }
+        channel: { type: string, enum: [email, phone, totp, recovery_code] }
     AuthRefreshResponse:
       type: object
       properties:

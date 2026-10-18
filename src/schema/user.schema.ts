@@ -60,3 +60,43 @@ export const requestVerify = {
   },
   additionalProperties: false
 } as const
+
+export const requestForgotPassword = {
+  type: "object",
+  required: ["identifier"],
+  properties: {
+    identifier: { type: "string", minLength: 1 },
+    method: { type: "string", enum: ["email", "phone", "totp", "recovery_code"] },
+  },
+  additionalProperties: false,
+} as const;
+
+export const requestSudoMethod = {
+  type: "object",
+  required: ["method"],
+  properties: {
+    method: { type: "string", enum: ["email", "phone", "totp", "recovery_code"] },
+  },
+  additionalProperties: false,
+} as const;
+
+export const requestSudoVerify = {
+  type: "object",
+  required: ["method", "code"],
+  properties: {
+    method: { type: "string", enum: ["email", "phone", "totp", "recovery_code"] },
+    code: { type: "string", minLength: 6, maxLength: 8, pattern: "^[0-9]{6}([0-9]{2})?$" },
+  },
+  additionalProperties: false,
+} as const;
+
+export const requestPasswordReset = {
+  type: "object",
+  required: ["newPassword", "code", "channel"],
+  properties: {
+    newPassword: { type: "string", minLength: 8, maxLength: 100 },
+    code: { type: "string", minLength: 6, maxLength: 8, pattern: "^[0-9]{6}([0-9]{2})?$" },
+    channel: { type: "string", enum: ["email", "phone", "totp", "recovery_code"] },
+  },
+  additionalProperties: false,
+} as const;

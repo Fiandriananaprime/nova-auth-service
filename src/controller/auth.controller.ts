@@ -6,6 +6,7 @@ import { parseUserAgent } from "../utils/user-agent.js";
 import { CsrfService } from "../service/csrf.service.js";
 import { UnauthorizedError } from "../errorHandler/InvalidCredentialError.js";
 import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
+import type { Channel } from "../types/verification.js";
 import { ensureRedisConnection, redis } from "../database/redis.js";
 import { AccessTokenService } from "../service/accessToken.service.js";
 import type { LoginRequest } from "../types/session.js";
@@ -117,7 +118,7 @@ export class AuthController {
     return reply.status(204).send();
   }
 
-  async forgotPassword(request: FastifyRequest<{Body: {identifier: string}}>, reply: FastifyReply) {
+  async forgotPassword(request: FastifyRequest<{Body: {identifier: string; method?: Channel}}>, reply: FastifyReply) {
     const identifier = request.body.identifier;
     let user;
     if (identifier.includes("@")) {
@@ -127,7 +128,7 @@ export class AuthController {
     }
     if(!user) return reply.status(202).send({"message": "Password reset code has been sent."});
 
-    await this.authService.requestPasswordReset(user.userId,identifier);
+    const methods = await this.authService.requestPasswordReset(user.userId, identifier, request.body.method);
 
     const verificationSession = await this.sessionService.createVerificationSession(user.userId)
 
@@ -139,15 +140,15 @@ export class AuthController {
         path: "/"
       })
     }
-    return reply.status(202).send({"message": "Password reset code has been sent."});
+    return reply.status(202).send({ message: "Password reset request accepted.", methods });
   }
 
-  async resetPassword(request: FastifyRequest<{Body:{newPassword: string, code: string, channel: string}}>, reply: FastifyReply) {
+  async resetPassword(request: FastifyRequest<{Body:{newPassword: string, code: string, channel: Channel}}>, reply: FastifyReply) {
     const userId = request.userId;
     if(!userId) throw new UnauthorizedError("Unauthorized");
     const { newPassword, code, channel } = request.body;
 
-    await this.authService.resetPassword(userId, code, newPassword, channel as VerificationChannel);
+    await this.authService.resetPassword(userId, code, newPassword, channel);
 
     return reply.status(200).send({ message: "Password reset successfully" });
   }
@@ -205,18 +206,18 @@ export class AuthController {
     return reply.status(204).send();
   }
 
-  async sendSudoVerification(request:FastifyRequest<{Params: {channel: string}}>, reply: FastifyReply){
-    if (!this.isVerificationChannel(request.params.channel)) {
+  async sendSudoVerification(request:FastifyRequest<{Body: {method: Channel}}>, reply: FastifyReply){
+    const method = request.body.method;
+    if (!this.isChannel(method)) {
       return reply.code(400).send({ error: "Unsupported verification channel" });
     }
-    const purpose = VerificationPurpose.sudo;
-
-    return this.sendVerificationCode(
-      request,
-      reply,
-      request.params.channel === "email" ? VerificationChannel.email : VerificationChannel.phone,
-      purpose,
-    )
+    if (method === "totp" || method === "recovery_code") {
+      const security = await this.userService.getSecurityInfo(request.userId!);
+      if (!security?.twoFactorSettings?.enabled) return reply.code(400).send({ error: "Two-factor authentication is not enabled" });
+      return reply.code(204).send();
+    }
+    const verificationChannel = method === "email" ? VerificationChannel.email : VerificationChannel.phone;
+    return this.sendVerificationCode(request, reply, verificationChannel, VerificationPurpose.sudo);
   }
 
   private async sendVerificationCode(
@@ -266,21 +267,17 @@ export class AuthController {
   }
 
   async verifySudoCode(
-    request: FastifyRequest<{ Params: { channel: string }; Body: { code: string } }>,
+    request: FastifyRequest<{ Body: { code: string; method: Channel } }>,
     reply: FastifyReply,
   ) {
-    const channel = request.params.channel;
-    if (!this.isVerificationChannel(channel)) {
+    const method = request.body.method;
+    if (!this.isChannel(method)) {
       return reply.code(400).send({ error: "Unsupported verification channel" });
     }
 
     if (!request.userId) throw new UnauthorizedError("Access token missing");
 
-    await this.authService.verifySudoCode(
-      request.userId,
-      request.body.code,
-      channel === "email" ? VerificationChannel.email : VerificationChannel.phone,
-    );
+    await this.authService.verifySudoMethod(request.userId, request.body.code, method);
 
     if (!request.sessionId) throw new UnauthorizedError("Session missing");
     const sudoToken = await this.accessTokenService.create({
@@ -317,8 +314,8 @@ export class AuthController {
     return reply.status(204).send();
   }
 
-  private isVerificationChannel(channel: string): channel is "email" | "phone" {
-    return channel === "email" || channel === "phone";
+  private isChannel(channel: string): channel is Channel {
+    return channel === "email" || channel === "phone" || channel === "totp" || channel === "recovery_code";
   }
 
   async validateAccessToken(

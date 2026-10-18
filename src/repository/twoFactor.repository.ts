@@ -55,4 +55,8 @@ export class TwoFactorRepository {
             where: { userId },
         });
     }
+
+    async deleteRecoveryCode(id: string) {
+        return prisma.twoFactorRecoveryCode.delete({ where: { id } });
+    }
 }

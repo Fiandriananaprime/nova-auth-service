@@ -36,9 +36,9 @@ export const routes = (app: FastifyInstance) => {
   const accessTokenService = new AccessTokenService();
   const sessionService = new SessionService(sessionRepository, accessTokenService,userRepository);
   const verificationCodeService = new VerificationCodeService(verificationCodeRepository,eventService)
-  const authService = new AuthService(userRepository, verificationCodeRepository,verificationCodeService);
   const userService = new UserService(userRepository,InitiateClient(),verificationCodeService);
   const twoFactorService = new TwoFactorService(twoFactorRepository,userRepository);
+  const authService = new AuthService(userRepository, verificationCodeRepository,verificationCodeService,twoFactorService);
 
   // Controller
   const authController = new AuthController(userService, sessionService, authService, accessTokenService);

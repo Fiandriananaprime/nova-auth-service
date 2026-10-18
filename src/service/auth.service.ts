@@ -18,6 +18,8 @@ import type { VerificationCodeService } from "./verificationCode.service.js";
 import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
 import type { VerificationCodeRepository } from "../repository/verificationCode.repository.js";
 import { UserNotFoundError } from "../errorHandler/UserError.js";
+import type { TwoFactorService } from "./twoFactor.service.js";
+import type { Channel } from "../types/verification.js";
 
 
 const RESEND_COOLDOWN_MS = 30_000;
@@ -28,6 +30,7 @@ export class AuthService {
     private readonly userRepository: UserRepository,
     private readonly verificationRepository: VerificationCodeRepository,
     private readonly verificationCode: VerificationCodeService,
+    private readonly twoFactorService?: TwoFactorService,
   ) {}
 
   async login(data: {
@@ -58,25 +61,39 @@ export class AuthService {
     return safeUser;
   }
 
-  async requestPasswordReset(userId: string, identifier: string) {
+  async requestPasswordReset(userId: string, identifier: string, method?: Channel) {
     const securityInfo = await this.userRepository.getSecurityInfo(userId);
     if(!securityInfo) throw new UserNotFoundError();
+    const user = await this.userRepository.findById(userId);
+    if (!user) throw new UserNotFoundError();
+    const availableMethods: Channel[] = [
+      ...(securityInfo.emailVerified && user.email ? ["email" as const] : []),
+      ...(securityInfo.phoneVerified && user.phone ? ["phone" as const] : []),
+      ...(securityInfo.twoFactorSettings?.enabled ? ["totp" as const, "recovery_code" as const] : []),
+    ];
 
-    if(!securityInfo.twoFactorSettings?.enabled){
-      if(identifier.includes("@")){
-        await this.sendEmailCode(userId, VerificationPurpose.reset_password);
-      }
-      else{
-        await this.sendPhoneCode(userId, VerificationPurpose.reset_password);
-      }
+    const channel = method ?? (identifier.includes("@") ? VerificationChannel.email : VerificationChannel.phone);
+    if (method && !availableMethods.includes(method)) throw new InvalidCredentialsError();
+    if (channel === "totp" || channel === "recovery_code") {
+      if (!securityInfo.twoFactorSettings?.enabled) throw new InvalidCredentialsError();
+      return [channel];
     }
+    if (securityInfo.twoFactorSettings?.enabled && method === undefined) return availableMethods;
+    if (channel === VerificationChannel.email) await this.sendEmailCode(userId, VerificationPurpose.reset_password);
+    else await this.sendPhoneCode(userId, VerificationPurpose.reset_password);
+    return [channel];
   }
 
-  async resetPassword(userId: string, code: string, newPassword: string, channel: VerificationChannel) {
-    if(channel === VerificationChannel.email){
+  async resetPassword(userId: string, code: string, newPassword: string, channel: Channel) {
+    if (channel === "totp" || channel === "recovery_code") {
+      const securityInfo = await this.userRepository.getSecurityInfo(userId);
+      if (!securityInfo?.twoFactorSettings?.enabled) throw new InvalidCredentialsError();
+      if (!this.twoFactorService) throw new InvalidCredentialsError();
+      if (channel === "totp") await this.twoFactorService.verifyTotpCode(userId, code);
+      else await this.twoFactorService.useRecoveryCode(userId, code);
+    } else if(channel === VerificationChannel.email){
       await this.verifyEmailCode(userId, code, VerificationPurpose.reset_password);
-    }
-    else{
+    } else {
       await this.verifyPhoneCode(userId, code, VerificationPurpose.reset_password);
     }
 
@@ -177,6 +194,22 @@ export class AuthService {
   ) {
     if (channel === VerificationChannel.email) await this.verifyEmailCode(userId, code, VerificationPurpose.sudo);
     else await this.verifyPhoneCode(userId, code, VerificationPurpose.sudo);
+  }
+
+  async verifySudoMethod(userId: string, code: string, method: Channel) {
+    if (method === "totp" || method === "recovery_code") {
+      const securityInfo = await this.userRepository.getSecurityInfo(userId);
+      if (!securityInfo?.twoFactorSettings?.enabled) throw new InvalidCredentialsError();
+      if (!this.twoFactorService) throw new InvalidCredentialsError();
+      if (method === "totp") await this.twoFactorService.verifyTotpCode(userId, code);
+      else await this.twoFactorService.useRecoveryCode(userId, code);
+      return;
+    }
+    await this.verifySudoCode(
+      userId,
+      code,
+      method === "email" ? VerificationChannel.email : VerificationChannel.phone,
+    );
   }
 
   async confirmEmailChange(userId: string, code: string) {
