@@ -100,5 +100,12 @@ export class AccountController {
         const twoFactorSettings = await this.twoFactorService.createTwoFactorSettings(request.userId);
         return reply.status(200).send(twoFactorSettings);
     }
+
+    async verify2fa(request: FastifyRequest<{Body:{code: string}}>, reply: FastifyReply) {
+        if (!request.userId) throw new UnauthorizedError("Unauthorized");
+        const { code } = request.body;
+        await this.twoFactorService.verifyTwoFactorCode(request.userId, code);
+        return reply.status(204).send();
+    }
     
 }

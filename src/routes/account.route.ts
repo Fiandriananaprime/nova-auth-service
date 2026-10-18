@@ -46,5 +46,6 @@ export const accountRoute = (
       route.delete<{Params:{sessionId: string}}>("/account/sessions/:sessionId", { preHandler: auth.authenticate.bind(auth) }, userControler.revokeSession.bind(userControler));
       route.get("/account/security", { preHandler: auth.authenticate.bind(auth) }, userControler.getSecurityInfo.bind(userControler));
       route.post("/account/2fa", { preHandler: [auth.authenticate.bind(auth), requireCsrf("access")] }, userControler.setup2fa.bind(userControler));
+      route.post<{Body:{code: string}}>("/account/2fa/verify", { preHandler: [auth.authenticate.bind(auth), requireCsrf("access")] }, userControler.verify2fa.bind(userControler));
     },option)
   }

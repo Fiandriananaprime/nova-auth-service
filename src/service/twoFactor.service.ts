@@ -1,20 +1,34 @@
-import { TwoFactorAlreadyEnabledError } from "../errorHandler/TwoFactorError.js";
+import { InvalidTwoFactorCodeError, TwoFactorAlreadyEnabledError, TwoFactorSetupExpiredError } from "../errorHandler/TwoFactorError.js";
 import type { TwoFactorRepository } from "../repository/twoFactor.repository.js";
 import type { UserRepository } from "../repository/user.repository.js";
 import { UserNotFoundError } from "../errorHandler/UserError.js";
 
-import { generateSecret, generateURI} from "otplib";
+import { generateSecret, generateURI, verify} from "otplib";
 import { toDataURL } from "qrcode";
+import { EncryptionService } from "../utils/EncryptionService.js";
+import { randomInt } from "crypto";
+import argon2 from "argon2";
 
+const EXPIRATION_TIME = 10 * 60 * 1000;
 export class TwoFactorService {
     private readonly twoFactorRepository: TwoFactorRepository;
     private readonly userRepository: UserRepository;
+    private readonly encryptionService: EncryptionService;
 
     constructor(twoFactorRepository: TwoFactorRepository, userRepository: UserRepository) {
         this.twoFactorRepository = twoFactorRepository;
         this.userRepository = userRepository;
+        this.encryptionService = new EncryptionService();
     }
 
+    private generateRecoveryCodes(count = 8): string[] {
+        return Array.from(
+            { length: count },
+            () => randomInt(0, 100_000_000)
+                .toString()
+                .padStart(8, "0"),
+        );
+    }
     async createTwoFactorSettings(userId: string) {
         const setting = await this.twoFactorRepository.findByUserId(userId);
         if(setting?.enabled) throw new TwoFactorAlreadyEnabledError();
@@ -33,12 +47,43 @@ export class TwoFactorService {
 
         const qrCode = await toDataURL(otpauthUrl);
 
-        await this.twoFactorRepository.create(userId, secret);
+        await this.twoFactorRepository.create(userId, this.encryptionService.encrypt(secret));
 
         return {
             secret,
             otpauthUrl,
             qrCode,
         }
+    }
+
+    async verifyTwoFactorCode(userId: string, code: string) {
+        const setting = await this.twoFactorRepository.findByUserId(userId);
+        if(!setting) throw new UserNotFoundError();
+        if(setting.enabled) throw new TwoFactorAlreadyEnabledError();
+        const expiresAt = setting.createdAt.getTime() + EXPIRATION_TIME;
+
+        if (Date.now() >= expiresAt) throw new TwoFactorSetupExpiredError();
+    
+        if (!/^\d{6}$/.test(code)) throw new InvalidTwoFactorCodeError(400);
+        const decryptedSecret = this.encryptionService.decrypt(setting.secret);
+        const isValid = await verify({secret:decryptedSecret, token:code});
+        if(!isValid) throw new InvalidTwoFactorCodeError(401);
+
+        const recoveryCodes = this.generateRecoveryCodes();
+
+        await this.twoFactorRepository.createMany(
+            userId,
+            await Promise.all(
+                recoveryCodes.map(async (code) => ({
+                    codeHash: await argon2.hash(code),
+                })),
+            ),
+        );
+
+        await this.twoFactorRepository.update(userId, setting.secret, true);
+
+        return {
+            recoveryCodes
+        };
     }
 }

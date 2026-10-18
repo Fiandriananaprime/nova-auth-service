@@ -33,4 +33,14 @@ export class TwoFactorRepository {
             },
         });
     }
+
+    async createMany(userId: string, recoveryCodes: { codeHash: string }[]) {
+        const data = recoveryCodes.map((code) => ({
+            userId,
+            codeHash: code.codeHash,
+        }));
+        return prisma.twoFactorRecoveryCode.createMany({
+            data,
+        });
+    }
 }
