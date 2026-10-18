@@ -7,7 +7,12 @@ export const InternalRoute = (
     option: { prefix: string}
 ) => {
     app.register((router) => {
-        router.post<{Body:{access_token:string}}>(
+        router.post<{
+            Body: {
+                access_token: string;
+                purpose?: "access" | "verification" | "sudo";
+            };
+        }>(
             "/validate",authController.validateAccessToken.bind(authController)
         )
 

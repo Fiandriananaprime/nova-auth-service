@@ -12,6 +12,12 @@ declare module "fastify" {
 
 type AuthPurpose = "access" | "verification" | "sudo";
 
+const missingSessionMessage: Record<AuthPurpose, string> = {
+  access: "Access session required. Obtain its CSRF token from GET /auth/access/csrf.",
+  verification: "Verification session required. Obtain its CSRF token from GET /auth/csrf.",
+  sudo: "Sudo-mode session required for this action.",
+};
+
 export class Authenticate {
   constructor(
     private readonly accessTokenService: AccessTokenService,
@@ -29,7 +35,7 @@ export class Authenticate {
     const token = request.cookies[cookieName];
 
     if (!token)
-      return reply.code(401).send({ error: "Unauthorized, no token provided" });
+      return reply.code(401).send({ error: missingSessionMessage[this.purpose] });
 
     const tokenData = await this.accessTokenService.get(token, this.purpose);
 

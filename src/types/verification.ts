@@ -1,5 +1,5 @@
 export type CreateVerificationCode = {
-  userId?: string;
+  userId: string;
   channel: VerificationChannel;
   purpose: VerificationPurpose;
   destination: string;

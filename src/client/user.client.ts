@@ -8,7 +8,8 @@ export type UserClientResponse = {
         id: string;
         firstName: string;
         lastName: string;
-        email: string;
+        email: string | null;
+        phone: string | null;
         role: string;
 };
 
@@ -34,13 +35,18 @@ export class UserClient {
       typeof body.error === "object" &&
       body.error !== null
     ) {
-      const error = body.error as { code?: unknown; message?: unknown };
+      const error = body.error as {
+        code?: unknown;
+        message?: unknown;
+        details?: unknown;
+      };
       throw new UpstreamServiceError(
         response.status,
         typeof error.code === "string" ? error.code : "UPSTREAM_REQUEST_ERROR",
         typeof error.message === "string"
           ? error.message
           : `User service rejected the request while ${operation}`,
+        error.details,
       );
     }
 
@@ -70,7 +76,7 @@ export class UserClient {
   }
 
   async getUserAddresses(userId: string): Promise<{address:Address[]}> {
-    const response = await fetch(`${this.baseUrl}/internal/addresses?userId=${userId}`)
+    const response = await fetch(`${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/addresses`)
     const result =await response.json() as {address : Address[]};
 
     if(!response.ok) {

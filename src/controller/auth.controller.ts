@@ -34,7 +34,7 @@ export class AuthController {
       sameSite:"lax",
       path: "/"
     })
-    
+  
     return reply.status(201).send(user);
   }
 
@@ -112,7 +112,7 @@ export class AuthController {
     reply
       .clearCookie("access_token", { path: "/" })
       .clearCookie("refresh_token", { path: "/auth" })
-      .clearCookie("sudo_mode", { path: "/api/account" });
+      .clearCookie("sudo_mode", { path: "/" });
 
     return reply.status(204).send();
   }
@@ -147,7 +147,7 @@ export class AuthController {
     if(!userId) throw new UnauthorizedError("Unauthorized");
     const { newPassword, code, channel } = request.body;
 
-    await this.authService.resetPassword(userId, newPassword, code, channel as VerificationChannel);
+    await this.authService.resetPassword(userId, code, newPassword, channel as VerificationChannel);
 
     return reply.status(200).send({ message: "Password reset successfully" });
   }
@@ -288,11 +288,12 @@ export class AuthController {
       sessionId: request.sessionId,
       purpose: "sudo",
     });
+    
     reply.setCookie("sudo_mode", sudoToken.accessToken, {
       httpOnly: true,
       secure: process.env["NODE_ENV"] === "production",
       sameSite: "lax",
-      path: "/api/account",
+      path: "/",
       maxAge: sudoToken.expiresIn,
     });
 
@@ -320,10 +321,21 @@ export class AuthController {
     return channel === "email" || channel === "phone";
   }
 
-  async validateAccessToken(request:FastifyRequest<{Body:{access_token:string}}>) {
+  async validateAccessToken(
+    request: FastifyRequest<{
+      Body: {
+        access_token: string;
+        purpose?: "access" | "verification" | "sudo";
+      };
+    }>,
+  ) {
 
     await ensureRedisConnection();
-    const data = await redis.get(`access_token:${request.body.access_token}`);
+    const purpose = request.body.purpose ?? "access";
+    if (!["access", "verification", "sudo"].includes(purpose)) {
+      throw new UnauthorizedError("Invalid token purpose");
+    }
+    const data = await redis.get(`${purpose}_token:${request.body.access_token}`);
 
     if (!data) {
       throw new UnauthorizedError("Invalid access token");

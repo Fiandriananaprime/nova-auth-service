@@ -4,12 +4,14 @@ import { UnauthorizedError } from "../errorHandler/InvalidCredentialError.js";
 import type { AuthService } from "../service/auth.service.js";
 import type { SessionService } from "../service/session.service.js";
 import { VerificationPurpose } from "../types/verification.js";
+import type { TwoFactorService } from "../service/twoFactor.service.js";
 
 export class AccountController {
     constructor(
         private readonly userService: UserService,
         private readonly sessionService: SessionService,
-        private readonly authService: AuthService
+        private readonly authService: AuthService,
+        private readonly twoFactorService: TwoFactorService
     ) {}
 
     async requestEmailChange(request:FastifyRequest<{Body:{email: string}}>,reply: FastifyReply ){
@@ -93,5 +95,10 @@ export class AccountController {
         });
     }
 
+    async setup2fa(request: FastifyRequest, reply: FastifyReply) {
+        if (!request.userId) throw new UnauthorizedError("Unauthorized");
+        const twoFactorSettings = await this.twoFactorService.createTwoFactorSettings(request.userId);
+        return reply.status(200).send(twoFactorSettings);
+    }
     
 }

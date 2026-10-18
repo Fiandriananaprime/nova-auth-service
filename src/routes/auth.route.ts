@@ -29,13 +29,13 @@ export const authRoute = (
 
     router.post(
       "/auth/refresh",
-      { preHandler: [authenticate.authenticateRefresh.bind(authenticate), requireCsrf] },
+      { preHandler: [authenticate.authenticateRefresh.bind(authenticate), requireCsrf("access")] },
       userControler.refresh.bind(userControler),
     );
 
     router.post(
       "/auth/logout",
-      { preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf] },
+      { preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")] },
       userControler.logout.bind(userControler),
     );
 
@@ -46,13 +46,13 @@ export const authRoute = (
 
     router.post<{Body:{newPassword: string, code: string,channel: string}}>(
       "/auth/password/reset",
-      { preHandler: [verification.authenticate.bind(verification), requireCsrf] },
+      { preHandler: [verification.authenticate.bind(verification), requireCsrf("verification")] },
       userControler.resetPassword.bind(userControler),
     );
 
     router.get(
       "/auth/csrf",
-      { preHandler: authenticate.authenticate.bind(authenticate) },
+      { preHandler: verification.authenticate.bind(verification) },
       userControler.getCsrf.bind(userControler),
     );
 
@@ -68,7 +68,7 @@ export const authRoute = (
     
     router.post<{Params: {channel: string}}>(
       "/auth/:channel/resend-verification",
-      { preHandler: [verification.authenticate.bind(verification), requireCsrf] },
+      { preHandler: [verification.authenticate.bind(verification), requireCsrf("verification")] },
       async (request:FastifyRequest<{Params: {channel: string}}>, reply) => {
         const channel = request.params.channel;
         if (channel === "email") return userControler.resendEmailVerification(request, reply);
@@ -80,7 +80,7 @@ export const authRoute = (
     router.post<{ Body: { code: string } }>("/auth/email/verify",
       {
         schema: {body:requestVerify},
-        preHandler:[verification.authenticate.bind(verification),requireCsrf],
+        preHandler:[verification.authenticate.bind(verification)],
       },
       userControler.verifyEmailCode.bind(userControler),
     );
@@ -88,7 +88,7 @@ export const authRoute = (
     router.post<{ Body: { code: string } }>("/auth/phone/verify",
       {
         schema: {body:requestVerify},
-        preHandler:[verification.authenticate.bind(verification),requireCsrf],
+        preHandler:[verification.authenticate.bind(verification)],
       },
       userControler.verifyPhoneCode.bind(userControler),
     );
@@ -98,14 +98,14 @@ export const authRoute = (
        userControler.getCurrentUser.bind(userControler))
 
     router.post<{Params: {channel: string}}>("/auth/sudo/:channel", 
-      { preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf] },
+      { preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")] },
       userControler.sendSudoVerification.bind(userControler)
     );
 
     router.post<{Params: {channel: string}; Body: {code: string}}>("/auth/sudo/:channel/verify", 
       {
         schema: { body: requestVerify },
-        preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf],
+        preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")],
       },
       userControler.verifySudoCode.bind(userControler),
     );

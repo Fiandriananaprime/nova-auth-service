@@ -24,6 +24,7 @@ export class UpstreamServiceError extends AppError {
     statusCode: number,
     code: string,
     message: string,
+    public readonly details?: unknown,
   ) {
     super(code, statusCode, message);
   }

@@ -8,6 +8,7 @@ import {
   EmailNotVerifiedError,
   ExpiredVerificationCode,
   InvalidVerificationCode,
+  PhoneNotVerifiedError,
   VerificationNotFound,
   VerificationRateLimitError,
 } from "../errorHandler/EmailNotVerified.js";
@@ -17,7 +18,6 @@ import type { VerificationCodeService } from "./verificationCode.service.js";
 import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
 import type { VerificationCodeRepository } from "../repository/verificationCode.repository.js";
 import { UserNotFoundError } from "../errorHandler/UserError.js";
-import type { MobileMoneyVerificationClient } from "../client/mobileMoneyVerification.client.js";
 
 
 const RESEND_COOLDOWN_MS = 30_000;
@@ -28,7 +28,6 @@ export class AuthService {
     private readonly userRepository: UserRepository,
     private readonly verificationRepository: VerificationCodeRepository,
     private readonly verificationCode: VerificationCodeService,
-    private readonly mobileMoneyVerification: MobileMoneyVerificationClient,
   ) {}
 
   async login(data: {
@@ -41,7 +40,7 @@ export class AuthService {
        if (user && !user.emailVerified) throw new EmailNotVerifiedError();
     } else {
        user = await this.userRepository.findByPhone(data.identifier);
-        if (user && !user.phoneVerified) throw new EmailNotVerifiedError();
+        if (user && !user.phoneVerified) throw new PhoneNotVerifiedError();
     }
 
     if (!user) {
@@ -114,14 +113,20 @@ export class AuthService {
     const user = await this.userRepository.findById(userId);
     if (!user) throw new UserNotFoundError();
 
-    const target = purpose === VerificationPurpose.phone_change ? user.pendingPhone : user.phone;
-    if (!target) throw new UserNotFoundError();
+    const phoneNumber = purpose === VerificationPurpose.phone_change ? user.pendingPhone : user.phone;
+    if (!phoneNumber) throw new UserNotFoundError();
 
     const cooldownKey = `${userId}:${purpose}`;
     const lastSentAt = this.phoneResendAt.get(cooldownKey) ?? 0;
     if (lastSentAt > Date.now() - RESEND_COOLDOWN_MS) throw new VerificationRateLimitError();
 
-    await this.mobileMoneyVerification.sendVerification(target);
+    await this.verificationRepository.invalidateActive(userId, VerificationChannel.phone, purpose);
+    await this.verificationCode.createVerificationCode({
+      userId,
+      channel: VerificationChannel.phone,
+      destination: phoneNumber,
+      purpose,
+    });
     this.phoneResendAt.set(cooldownKey, Date.now());
   }
 
@@ -138,14 +143,15 @@ export class AuthService {
   }
 
   async verifyPhoneCode(userId: string, code: string, purpose: VerificationPurpose) {
-    const user = await this.userRepository.findById(userId);
-    if (!user) throw new UserNotFoundError();
-    const target = purpose === VerificationPurpose.phone_change ? user.pendingPhone : user.phone;
-    if (!target) throw new UserNotFoundError();
-
-    if (!(await this.mobileMoneyVerification.verify(target, code))) {
-      throw new InvalidVerificationCode();
-    }
+    const verificationCode = await this.verificationRepository.findLatestActive(
+      userId,
+      VerificationChannel.phone,
+      purpose,
+    );
+    if (!verificationCode) throw new VerificationNotFound();
+    if (verificationCode.expiresAt < new Date()) throw new ExpiredVerificationCode();
+    if (!(await argon2.verify(verificationCode.codeHash, code))) throw new InvalidVerificationCode();
+    if (!(await this.verificationRepository.consume(verificationCode.id))) throw new VerificationNotFound();
   }
   
   async verifyUserCode(

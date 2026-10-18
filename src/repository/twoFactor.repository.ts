@@ -1,0 +1,36 @@
+import { prisma } from "../database/prisma.js";
+
+export class TwoFactorRepository {
+    async findByUserId(userId: string) {
+        return prisma.twoFactorSettings.findUnique({
+            where: { userId },
+            select: {
+                id: true,
+                userId: true,
+                secret: true,
+                enabled: true,
+                createdAt: true,
+            },
+        });
+    }
+
+    async create(userId: string, secret: string) {
+        return prisma.twoFactorSettings.create({
+            data: {
+                userId,
+                secret,
+                enabled: false,
+            },
+        });
+    }
+
+    async update(userId: string, secret: string, enabled: boolean) {
+        return prisma.twoFactorSettings.update({
+            where: { userId },
+            data: {
+                secret,
+                enabled,
+            },
+        });
+    }
+}

@@ -63,7 +63,8 @@ paths:
           headers:
             Set-Cookie:
               schema: { type: string }
-        '401': { description: Invalid credentials or unverified email }
+        '401': { description: Invalid credentials }
+        '403': { description: Email address or phone number is not verified }
   /api/auth/forgot-password:
     post:
       tags: [Auth]
@@ -305,6 +306,21 @@ paths:
               schema:
                 $ref: '#/components/schemas/SecuritySettings'
         '401': { description: Access session required }
+  /api/account/2fa:
+    patch:
+      tags: [Auth]
+      operationId: updateTwoFactor
+      summary: Disable two-factor authentication
+      security: [{ accessCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TwoFactorUpdateRequest' }
+      responses:
+        '204': { description: Two-factor authentication disabled }
+        '400': { description: Invalid or expired authenticator code }
+        '403': { description: Invalid CSRF token }
   /internal/validate:
     post:
       tags: [Internal]
@@ -532,10 +548,10 @@ components:
     LoginRequest:
       type: object
       additionalProperties: false
-      required: [email, password]
+      required: [identifier, password]
       properties:
-        email: { type: string, format: email }
-        password: { type: string }
+        identifier: { type: string, minLength: 1, description: Email address or phone number }
+        password: { type: string, minLength: 1 }
         remember: { type: boolean, default: false }
         
     VerificationCodeRequest:
@@ -577,6 +593,13 @@ components:
         phoneVerified: { type: boolean }
         passwordLastChangedAt: { type: string, format: date-time, nullable: true }
         lastLoginAt: { type: string, format: date-time, nullable: true }
+    TwoFactorUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [enabled, code]
+      properties:
+        enabled: { type: boolean, enum: [false] }
+        code: { type: string, pattern: '^[0-9]{6}$' }
     HealthResponse:
       type: object
       required: [status]

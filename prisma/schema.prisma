@@ -142,7 +142,7 @@ model VerificationCode {
   consumedAt  DateTime?           @map("consumed_at") @db.Timestamptz(6)
   createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, expiresAt], map: "idx_verification_codes_user_purpose")
   @@map("verification_codes")

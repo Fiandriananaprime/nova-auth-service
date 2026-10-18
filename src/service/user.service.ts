@@ -62,15 +62,17 @@ export class UserService {
           role: "buyer"
         });
 
-      await this.verificationCodeService.createVerificationCode(
+      if (user.email) {
+        await this.verificationCodeService.createVerificationCode(
           {
             userId: user.id,
-            channel:VerificationChannel.email,
-            destination:user.email,
-            purpose:VerificationPurpose.email_verification
+            channel: VerificationChannel.email,
+            destination: user.email,
+            purpose: VerificationPurpose.email_verification,
           },
           tx,
         );
+      }
 
         return credentials;
       });

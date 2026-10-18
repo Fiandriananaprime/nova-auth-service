@@ -20,7 +20,7 @@ export class VerificationCodeService {
       data: {
           userId: string;
           destination: string;
-      channel: VerificationChannel.email;
+        channel: VerificationChannel;
       purpose:VerificationPurpose;
     },
     tx?: Prisma.TransactionClient,
