@@ -110,4 +110,14 @@ export class TwoFactorService {
         );
         return { recoveryCodes };
     }
+
+    async useRecoveryCode(userId: string, code: string) {
+        const setting = await this.twoFactorRepository.findByUserId(userId);
+        if(!setting) throw new UserNotFoundError();
+        if(!setting.enabled) throw new TwoFactorSetupExpiredError();
+        const recoveryCodes = await this.twoFactorRepository.findRecoveryCodes(userId);
+        const matchingCode = recoveryCodes.find(async (recoveryCode) => await argon2.verify(recoveryCode.codeHash, code));
+        if(!matchingCode) throw new InvalidTwoFactorCodeError(401);
+        await this.twoFactorRepository.deleteRecoveryCodes(matchingCode.id);
+    }
 }

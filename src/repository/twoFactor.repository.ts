@@ -44,6 +44,12 @@ export class TwoFactorRepository {
         });
     }
 
+    async findRecoveryCodes(userId: string) {
+        return prisma.twoFactorRecoveryCode.findMany({
+            where: { userId },
+        });
+    }
+
     async deleteRecoveryCodes(userId: string) {
         return prisma.twoFactorRecoveryCode.deleteMany({
             where: { userId },
