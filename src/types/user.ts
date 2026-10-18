@@ -28,6 +28,8 @@ export type CreateUserDto = {
 
 export type AuthMe = {
   userId: string;
+  firstName: string;
+  lastName: string;
   email: string | null;
   phone: string | null;
   role: UserRole;

@@ -6,7 +6,7 @@ import { UserAlreadyExists, UserNotFoundError } from "../errorHandler/UserError.
 import type { RegisterRequest } from "../types/user.js";
 
 import { UserRepository } from "../repository/user.repository.js";
-import { UserClient } from "../client/user.client.js";
+import { UserClient, type UserProfileUpdate } from "../client/user.client.js";
 import { VerificationCodeService } from "./verificationCode.service.js";
 import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
 import type { AuthMe } from "../types/user.js";
@@ -99,6 +99,8 @@ export class UserService {
     
     return {
       userId: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
       email: user.email,
       phone: user.phone,
       role: user.role,
@@ -149,6 +151,8 @@ export class UserService {
     if(!user) throw new UserNotFoundError();
     return {
       userId: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
       email: user.email,
       phone: user.phone,
       role: user.role,
@@ -164,6 +168,8 @@ export class UserService {
     if(!user) throw new UserNotFoundError();
     return {
       userId: user.id,
+      firstName: user.firstName,
+      lastName: user.lastName,
       email: user.email,
       phone: user.phone,
       role: user.role,
@@ -176,5 +182,25 @@ export class UserService {
 
   async getSecurityInfo(userId: string) {
     return this.userRepository.getSecurityInfo(userId);
+  }
+
+  async getProfile(userId: string) {
+    const user = await this.userRepository.findById(userId);
+    if (!user) throw new UserNotFoundError();
+    const { address } = await this.userClient.getUserAddresses(userId);
+    return { ...user, addresses: address };
+  }
+
+  async updateProfile(userId: string, data: UserProfileUpdate) {
+    await this.userClient.updateProfile(userId, data);
+
+    const { firstName, lastName } = data;
+
+    if (firstName !== undefined || lastName !== undefined) {
+      await this.userRepository.updateProfile(userId, {
+        ...(firstName !== undefined && { firstName }),
+        ...(lastName !== undefined && { lastName }),
+      });
+    }
   }
 }

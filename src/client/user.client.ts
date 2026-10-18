@@ -13,6 +13,13 @@ export type UserClientResponse = {
         role: string;
 };
 
+export type UserProfileUpdate = {
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  phone?: string;
+};
+
 export class UserClient {
   constructor(private readonly baseUrl: string) {}
 
@@ -76,13 +83,28 @@ export class UserClient {
   }
 
   async getUserAddresses(userId: string): Promise<{address:Address[]}> {
-    const response = await fetch(`${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/addresses`)
-    const result =await response.json() as {address : Address[]};
-
+    const response = await fetch(
+      `${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/addresses`,
+      { signal: AbortSignal.timeout(5000) },
+    );
     if(!response.ok) {
       await this.throwResponseError(response, "fetching addresses");
     }
-    return result
+    return (await response.json()) as { address: Address[] };
+  }
+
+  async updateProfile(userId: string, data: UserProfileUpdate): Promise<unknown> {
+    const response = await fetch(
+      `${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/profile`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+    if (!response.ok) await this.throwResponseError(response, "updating the user profile");
+    return response.json();
   }
   
   async deleteUser(id: string): Promise<void> {

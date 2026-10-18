@@ -96,7 +96,8 @@ export const authRoute = (
 
     router.get("/auth/me",{
        preHandler: authenticate.authenticate.bind(authenticate)},
-       userControler.getCurrentUser.bind(userControler))
+       userControler.getCurrentUser.bind(userControler)
+    );
 
     router.post<{Body: {method: "email" | "phone" | "totp" | "recovery_code"}}>("/auth/sudo", 
       { schema: { body: requestSudoMethod }, preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")] },

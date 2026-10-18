@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { Authenticate } from "../middleware/authenticate.middleware.js";
 import { requireCsrf } from "../middleware/csrf.middleware.js";
 import type { AccountController } from "../controller/account.controller.js";
-import { changeRequest, codeRequest, phoneChangeRequest,requestChangePassword } from "../schema/account.schema.js";
+import { profileUpdateRequest, profileVerifyRequest } from "../schema/account.schema.js";
 
 export const accountRoute = (
   app: FastifyInstance,
@@ -12,35 +12,19 @@ export const accountRoute = (
   option: { prefix: string },
 ) => {
     app.register((route) => {
-        route.patch<{Body:{email: string}}>(
-            "/account/email",
-        {schema: {body: changeRequest}, preHandler: [auth.authenticate.bind(auth),sudo.authenticate.bind(sudo), requireCsrf("access")]},
-            userControler.requestEmailChange.bind(userControler) )
+        route.get("/account/profile", { preHandler: auth.authenticate.bind(auth) }, userControler.getProfile.bind(userControler));
+        route.patch<{Body:{firstName?: string; lastName?: string; email?: string; phone?: string; password?: string}}>(
+            "/account/profile",
+            {schema: {body: profileUpdateRequest}, preHandler: [auth.authenticate.bind(auth),sudo.authenticate.bind(sudo), requireCsrf("access")]},
+            userControler.updateProfile.bind(userControler),
+        );
 
-      route.post<{Body:{code: string}}>(
-        "/account/email/confirm",
-        {schema: {body: codeRequest}, preHandler: [auth.authenticate.bind(auth), requireCsrf("access")]},
-        userControler.confirmEmailChange.bind(userControler),
+      route.post<{Body:{code: string; channel: "email" | "phone"}}>(
+        "/account/profile/verify",
+        {schema: {body: profileVerifyRequest}, preHandler: [auth.authenticate.bind(auth), requireCsrf("access")]},
+        userControler.verifyProfileChange.bind(userControler),
       );
 
-      route.patch<{Body:{phone: string}}>(
-        "/account/phone",
-        {schema: {body: phoneChangeRequest}, preHandler: [auth.authenticate.bind(auth),sudo.authenticate.bind(sudo), requireCsrf("access")]},
-        userControler.requestPhoneChange.bind(userControler),
-      );
-
-      route.post<{Body:{code: string}}>(
-        "/account/phone/confirm",
-        {schema: {body: codeRequest}, preHandler: [auth.authenticate.bind(auth), requireCsrf("access")]},
-        userControler.confirmPhoneChange.bind(userControler),
-      );
-
-      route.patch<{Body:{currentPassword: string, newPassword: string}}>(
-        "/account/password",
-        {schema: {body: requestChangePassword}, preHandler: [auth.authenticate.bind(auth), requireCsrf("access")]},
-        userControler.changePassword.bind(userControler),
-      );
-      
       route.get("/account/sessions", { preHandler: auth.authenticate.bind(auth) }, userControler.getSessions.bind(userControler));
       route.delete("/account/sessions", { preHandler: auth.authenticate.bind(auth) }, userControler.revokeAllSessions.bind(userControler));
       route.delete<{Params:{sessionId: string}}>("/account/sessions/:sessionId", { preHandler: auth.authenticate.bind(auth) }, userControler.revokeSession.bind(userControler));

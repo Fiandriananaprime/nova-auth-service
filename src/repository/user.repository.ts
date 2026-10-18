@@ -9,6 +9,8 @@ export class UserRepository {
             where: { id },
             select: {
                 id: true,
+                firstName: true,
+                lastName: true,
                 email: true,
                 phone: true,
                 role: true,
@@ -16,10 +18,38 @@ export class UserRepository {
                 adminRole: true,
                 emailVerified: true,
                 phoneVerified: true,
+                createdAt: true,
+                updatedAt: true,
+                lastLoginAt: true,
                 pendingEmail: true,
                 pendingPhone: true,
             },
         });
+    }
+
+    async findProfileById(id: string) {
+        return prisma.user.findUnique({
+            where: { id },
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                phone: true,
+                role: true,
+                status: true,
+                adminRole: true,
+                emailVerified: true,
+                phoneVerified: true,
+                createdAt: true,
+                updatedAt: true,
+                lastLoginAt: true,
+            },
+        });
+    }
+
+    async updateProfile(id: string, data: { firstName?: string; lastName?: string }) {
+        return prisma.user.update({ where: { id }, data });
     }
 
     async findAccountById(id: string) {

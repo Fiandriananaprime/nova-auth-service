@@ -296,6 +296,57 @@ paths:
         '204': { description: Sudo verification accepted }
         '400': { description: Invalid or expired code }
         '403': { description: Invalid CSRF token }
+  /api/account/profile:
+    get:
+      tags: [Account]
+      operationId: getAccountProfile
+      summary: Get the authenticated user's profile with addresses from user-service
+      security: [{ accessCookie: [] }]
+      responses:
+        '200':
+          description: Current account profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Account]
+      operationId: updateAccountProfile
+      summary: Update the authenticated user's profile
+      security: [{ accessCookie: [], sudoCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileUpdateRequest' }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/account/profile/verify:
+    post:
+      tags: [Account]
+      operationId: verifyProfileChange
+      summary: Verify a pending email or phone change
+      security: [{ accessCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, channel]
+              properties:
+                code: { type: string, pattern: '^[0-9]{6}$' }
+                channel: { type: string, enum: [email, phone] }
+      responses:
+        '204': { description: Contact change verified }
+        '400': { description: Invalid or expired verification code }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /api/account/security:
     get:
       tags: [Auth]
@@ -435,6 +486,10 @@ components:
       in: cookie
       name: access_token
       description: HttpOnly access-token cookie.
+    sudoCookie:
+      type: apiKey
+      in: cookie
+      name: sudo_mode
     verificationCookie:
       type: apiKey
       in: cookie
@@ -598,6 +653,16 @@ components:
         phoneVerified: { type: boolean }
         passwordLastChangedAt: { type: string, format: date-time, nullable: true }
         lastLoginAt: { type: string, format: date-time, nullable: true }
+    ProfileUpdateRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        firstName: { type: string, minLength: 1, maxLength: 100 }
+        lastName: { type: string, minLength: 1, maxLength: 100 }
+        email: { type: string, format: email }
+        phone: { type: string, minLength: 6, maxLength: 30 }
+        password: { type: string, format: password, minLength: 8, maxLength: 100 }
     TwoFactorUpdateRequest:
       type: object
       additionalProperties: false
