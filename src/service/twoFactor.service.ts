@@ -86,4 +86,28 @@ export class TwoFactorService {
             recoveryCodes
         };
     }
+
+    async disableTwoFactor(userId: string) {
+        const setting = await this.twoFactorRepository.findByUserId(userId);
+        if(!setting) throw new UserNotFoundError();
+        if(!setting.enabled) throw new TwoFactorSetupExpiredError();
+        await this.twoFactorRepository.update(userId, setting.secret, false);
+    }
+
+    async regenerateRecoveryCodes(userId: string) {
+        const setting = await this.twoFactorRepository.findByUserId(userId);
+        if(!setting) throw new UserNotFoundError();
+        if(!setting.enabled) throw new TwoFactorSetupExpiredError();
+        const recoveryCodes = this.generateRecoveryCodes();
+        await this.twoFactorRepository.deleteRecoveryCodes(userId);
+        await this.twoFactorRepository.createMany(
+            userId,
+            await Promise.all(
+                recoveryCodes.map(async (code) => ({
+                    codeHash: await argon2.hash(code),
+                })),
+            ),
+        );
+        return { recoveryCodes };
+    }
 }

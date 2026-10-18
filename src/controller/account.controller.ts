@@ -107,5 +107,17 @@ export class AccountController {
         await this.twoFactorService.verifyTwoFactorCode(request.userId, code);
         return reply.status(204).send();
     }
+
+    async disable2fa(request: FastifyRequest, reply: FastifyReply) {
+        if (!request.userId) throw new UnauthorizedError("Unauthorized");
+        await this.twoFactorService.disableTwoFactor(request.userId);
+        return reply.status(204).send();
+    }
+
+    async regenerateRecoveryCodes(request: FastifyRequest, reply: FastifyReply) {
+        if (!request.userId) throw new UnauthorizedError("Unauthorized");
+        const recoveryCodes = await this.twoFactorService.regenerateRecoveryCodes(request.userId);
+        return reply.status(200).send({ recoveryCodes });
+    }
     
 }
