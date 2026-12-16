@@ -25,11 +25,11 @@ export const InternalRoute = (
                 purpose?: "access" | "verification" | "sudo";
             };
         }>(
-            "/validate",authController.validateAccessToken.bind(authController)
+            "/validate", { preHandler: requireInternalServiceAuth }, authController.validateAccessToken.bind(authController)
         )
 
         router.post<{Body:{access_token:string; csrf_token:string}}>(
-            "/validate-csrf",authController.validateCsrf.bind(authController)
+            "/validate-csrf", { preHandler: requireInternalServiceAuth }, authController.validateCsrf.bind(authController)
         )
 
         router.post<{ Params: { userId: string } }>(
