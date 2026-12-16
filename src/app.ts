@@ -1,3 +1,4 @@
+import { internalServiceAuth } from "./middleware/internalServiceAuth.js";
 import fastify from "fastify";
 import {
   registerHealth,
@@ -19,6 +20,8 @@ await setupRabbitMQ();
 
 
 export const app = fastify({ logger: true });
+
+app.addHook("onRequest", internalServiceAuth);
 
 registerHealth(app);
 
