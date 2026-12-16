@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 export async function requireInternalServiceAuth(request: FastifyRequest, reply: FastifyReply) {
@@ -7,7 +8,13 @@ export async function requireInternalServiceAuth(request: FastifyRequest, reply:
   }
 
   const suppliedToken = request.headers["x-internal-service-token"];
-  if (typeof suppliedToken !== "string" || suppliedToken !== expectedToken) {
+  if (typeof suppliedToken !== "string") {
+    return reply.code(401).send({ error: "Unauthorized internal service request" });
+  }
+
+  const expected = Buffer.from(expectedToken, "utf8");
+  const supplied = Buffer.from(suppliedToken, "utf8");
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
     return reply.code(401).send({ error: "Unauthorized internal service request" });
   }
 }
