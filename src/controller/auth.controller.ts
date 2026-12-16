@@ -394,6 +394,7 @@ export class AuthController {
       userId: session.userId,
       sessionId: session.sessionId,
       role: user.role === "admin" ? user.adminRole ?? user.role : user.role,
+      userName: `${user.firstName} ${user.lastName}`.trim(),
     };
   }
 

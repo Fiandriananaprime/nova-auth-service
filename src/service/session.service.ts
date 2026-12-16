@@ -72,6 +72,7 @@ export class SessionService {
         userId: data.userId,
         sessionId: session.id,
         role: user.role === "admin" ? user.adminRole ?? user.role : user.role,
+        userName: `${user.firstName} ${user.lastName}`.trim(),
         purpose:"access"
       });
 
@@ -135,6 +136,7 @@ export class SessionService {
       userId: matchedSession.userId,
       sessionId: matchedSession.id,
       role: user.role === "admin" ? user.adminRole ?? user.role : user.role,
+      userName: `${user.firstName} ${user.lastName}`.trim(),
       purpose: "access",
     });
 

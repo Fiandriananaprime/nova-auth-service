@@ -12,6 +12,7 @@ type TokenData = {
   userId: string;
   sessionId: string;
   role?: SessionRole;
+  userName?: string;
   verificationId?: string;
 };
 
@@ -26,6 +27,7 @@ export class AccessTokenService {
     userId: string;
     sessionId: string;
     role?: SessionRole;
+    userName?: string;
     verificationId?: string;
     purpose: AuthPurpose;
   }) {
@@ -40,6 +42,7 @@ export class AccessTokenService {
         userId: data.userId,
         sessionId: data.sessionId,
         ...(data.role && { role: data.role }),
+        ...(data.userName && { userName: data.userName }),
         ...(data.verificationId && {
           verificationId: data.verificationId,
         }),
