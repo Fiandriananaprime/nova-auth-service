@@ -29,3 +29,6 @@ export async function internalServiceAuth(
     await reply.code(401).send({ error: "Internal service authentication required" });
   }
 }
+
+// Backward-compatible name used by route-level internal endpoint guards.
+export const requireInternalServiceAuth = internalServiceAuth;
