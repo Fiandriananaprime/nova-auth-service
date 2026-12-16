@@ -130,7 +130,7 @@ export class TwoFactorService {
     async verifyTotpCode(userId: string, code: string) {
         const setting = await this.twoFactorRepository.findByUserId(userId);
         if (!setting?.enabled) throw new TwoFactorSetupExpiredError();
-        if (!/^\\d{6}$/.test(code)) throw new InvalidTwoFactorCodeError(400);
+        if (!/^\d{6}$/.test(code)) throw new InvalidTwoFactorCodeError(400);
         const secret = this.encryptionService.decrypt(setting.secret);
         if (!(await verify({ secret, token: code }))) throw new InvalidTwoFactorCodeError(401);
     }
