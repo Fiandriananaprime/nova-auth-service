@@ -26,3 +26,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: npm run build
       - run: npm run test:run --if-present
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+          TOTP_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+          INTERNAL_SERVICE_TOKEN: test-only-internal-service-token-32-bytes-minimum
