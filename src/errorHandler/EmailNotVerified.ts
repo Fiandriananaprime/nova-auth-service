@@ -10,6 +10,16 @@ export class EmailNotVerifiedError extends AppError {
   }
 }
 
+export class PhoneNotVerifiedError extends AppError {
+  constructor() {
+    super(
+      "PHONE_NOT_VERIFIED",
+      403,
+      "Phone number is not verified",
+    );
+  }
+}
+
 export class VerificationNotFound extends AppError {
   constructor() {
     super(

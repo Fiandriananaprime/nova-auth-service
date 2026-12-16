@@ -3,30 +3,41 @@ import { CsrfService } from "../service/csrf.service.js";
 
 const csrfService = new CsrfService();
 
-export  const requireCsrf = async (
-  request: FastifyRequest,
-  reply: FastifyReply,
-) => {
-  const token = request.headers["x-csrf-token"];
-  const sessionId = request.sessionId ;
+type CsrfSessionType = "access" | "verification";
 
-  if (typeof token !== "string") {
-    return reply.code(403).send({
-      error: "CSRF token required",
-    });
-  }
+const sessionLabel: Record<CsrfSessionType, string> = {
+  access: "Access",
+  verification: "Verification",
+};
 
-  if (!sessionId) {
-    return reply.code(401).send({
-      error: "Unauthorized",
-    });
-  }
+const csrfEndpoint: Record<CsrfSessionType, string> = {
+  access: "/auth/access/csrf",
+  verification: "/auth/csrf",
+};
 
-  const valid = await csrfService.verify(sessionId, token);
+export const requireCsrf = (sessionType: CsrfSessionType) =>
+  async (request: FastifyRequest, reply: FastifyReply) => {
+    const label = sessionLabel[sessionType];
+    const token = request.headers["x-csrf-token"];
+    const sessionId = request.sessionId;
 
-  if (!valid) {
-    return reply.code(403).send({
-      error: "Invalid CSRF token",
-    });
-  }
-}
+    if (typeof token !== "string" || token.length === 0) {
+      return reply.code(403).send({
+        error: `${label} session CSRF token required; obtain it from GET ${csrfEndpoint[sessionType]}.`,
+      });
+    }
+
+    if (!sessionId) {
+      return reply.code(401).send({
+        error: `${label} session required to validate this CSRF token.`,
+      });
+    }
+
+    const valid = await csrfService.verify(sessionId, token);
+
+    if (!valid) {
+      return reply.code(403).send({
+        error: `Invalid ${label.toLowerCase()} session CSRF token; obtain a new token from GET ${csrfEndpoint[sessionType]}.`,
+      });
+    }
+  };

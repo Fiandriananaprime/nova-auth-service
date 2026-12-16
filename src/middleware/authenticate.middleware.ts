@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import argon2 from "argon2";
 import { AccessTokenService } from "../service/accessToken.service.js";
 import type { SessionRepository } from "../repository/session.repository.js";
 
@@ -10,6 +11,12 @@ declare module "fastify" {
 }
 
 type AuthPurpose = "access" | "verification" | "sudo";
+
+const missingSessionMessage: Record<AuthPurpose, string> = {
+  access: "Access session required. Obtain its CSRF token from GET /auth/access/csrf.",
+  verification: "Verification session required. Obtain its CSRF token from GET /auth/csrf.",
+  sudo: "Sudo-mode session required for this action.",
+};
 
 export class Authenticate {
   constructor(
@@ -28,7 +35,7 @@ export class Authenticate {
     const token = request.cookies[cookieName];
 
     if (!token)
-      return reply.code(401).send({ error: "Unauthorized, no token provided" });
+      return reply.code(401).send({ error: missingSessionMessage[this.purpose] });
 
     const tokenData = await this.accessTokenService.get(token, this.purpose);
 
@@ -44,6 +51,30 @@ export class Authenticate {
 
     request.userId = session.userId;
     request.sessionId = session.id;
+  }
+
+  async authenticateRefresh(request: FastifyRequest, reply: FastifyReply) {
+    const refreshToken = request.cookies["refresh_token"];
+    if (!refreshToken) {
+      return reply.code(401).send({ error: "Unauthorized, no refresh token provided" });
+    }
+
+    const session = await this.sessionRepository.findActiveWithRefreshTokens();
+    let matchedSession: (typeof session)[number] | undefined;
+
+    for (const candidate of session) {
+      if (candidate.refreshTokenHash && await argon2.verify(candidate.refreshTokenHash, refreshToken)) {
+        matchedSession = candidate;
+        break;
+      }
+    }
+
+    if (!matchedSession) {
+      return reply.code(401).send({ error: "Unauthorized, invalid refresh token" });
+    }
+
+    request.userId = matchedSession.userId;
+    request.sessionId = matchedSession.id;
   }
 
   async verifySudoMode(request: FastifyRequest, reply: FastifyReply) {

@@ -7,7 +7,7 @@ import {
 } from "@Fiandriananaprime/service-core";
 
 import { routes } from "./route.js"
-import { AppError } from "./errorHandler/AppError.js";
+import { AppError, UpstreamServiceError } from "./errorHandler/AppError.js";
 import { prisma } from "./database/prisma.js";
 
 
@@ -66,10 +66,13 @@ app.setErrorHandler((error, request, reply) => {
       typeof (error as { statusCode?: unknown }).statusCode === "number")
   ) {
     const appError = error as AppError;
+    const details =
+      appError instanceof UpstreamServiceError ? appError.details : undefined;
     return reply.status(appError.statusCode).send({
       error: {
         code: appError.code,
         message: appError.message,
+        ...(details === undefined ? {} : { details }),
       },
     });
   }

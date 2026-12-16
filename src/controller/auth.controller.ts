@@ -1,14 +1,16 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { UserService } from "../service/user.service.js";
 import { AuthService } from "../service/auth.service.js";
-import type { RegisterRequest, LoginRequest } from "@Fiandriananaprime/nova_api_type";
 import { SessionService } from "../service/session.service.js";
 import { parseUserAgent } from "../utils/user-agent.js";
 import { CsrfService } from "../service/csrf.service.js";
 import { UnauthorizedError } from "../errorHandler/InvalidCredentialError.js";
-import { VerificationChannel, VerificationPurpose } from "../dto/VerificationCodeSchema.js";
+import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
+import type { Channel } from "../types/verification.js";
 import { ensureRedisConnection, redis } from "../database/redis.js";
 import { AccessTokenService } from "../service/accessToken.service.js";
+import type { LoginRequest } from "../types/session.js";
+import type { RegisterRequest } from "../types/user.js";
 
 export class AuthController {
   constructor(
@@ -17,6 +19,18 @@ export class AuthController {
     private readonly authService: AuthService,
     private readonly accessTokenService: AccessTokenService,
   ) {}
+
+  async acceptAdminInvitation(
+    request: FastifyRequest<{ Body: { email: string; code: string; newPassword: string } }>,
+    reply: FastifyReply,
+  ) {
+    await this.authService.acceptAdminInvitation(
+      request.body.email,
+      request.body.code,
+      request.body.newPassword,
+    );
+    return reply.code(204).send();
+  }
 
   async register(
     request: FastifyRequest,
@@ -33,7 +47,7 @@ export class AuthController {
       sameSite:"lax",
       path: "/"
     })
-    
+  
     return reply.status(201).send(user);
   }
 
@@ -72,6 +86,83 @@ export class AuthController {
       });
 
     return reply.status(200).send(user);
+  }
+
+  async refresh(request: FastifyRequest, reply: FastifyReply) {
+    const refreshToken = request.cookies["refresh_token"];
+    if (!refreshToken) throw new UnauthorizedError("Refresh token missing");
+
+    const session = await this.sessionService.refreshSession(refreshToken);
+    const secure = process.env["NODE_ENV"] === "production";
+
+    reply
+      .setCookie("access_token", session.accessToken, {
+        httpOnly: true,
+        secure,
+        sameSite: "lax",
+        path: "/",
+      })
+      .setCookie("refresh_token", session.refreshToken, {
+        httpOnly: true,
+        secure,
+        sameSite: "lax",
+        path: "/auth",
+      });
+
+    return reply.status(200).send({
+      user: session.user,
+      expiresAt: session.session.expiresAt.toISOString(),
+    });
+  }
+
+  async logout(request: FastifyRequest, reply: FastifyReply) {
+    if (!request.sessionId) throw new UnauthorizedError("Session missing");
+
+    await this.sessionService.revokeSession(request.sessionId);
+    await this.accessTokenService.revoke(request.cookies["access_token"] ?? "", "access");
+    await new CsrfService().delete(request.sessionId);
+
+    reply
+      .clearCookie("access_token", { path: "/" })
+      .clearCookie("refresh_token", { path: "/auth" })
+      .clearCookie("sudo_mode", { path: "/" });
+
+    return reply.status(204).send();
+  }
+
+  async forgotPassword(request: FastifyRequest<{Body: {identifier: string; method?: Channel}}>, reply: FastifyReply) {
+    const identifier = request.body.identifier;
+    let user;
+    if (identifier.includes("@")) {
+      user = await this.userService.findByEmail(identifier);
+    } else {
+      user = await this.userService.findByPhone(identifier);
+    }
+    if(!user) return reply.status(202).send({"message": "Password reset code has been sent."});
+
+    const methods = await this.authService.requestPasswordReset(user.userId, identifier, request.body.method);
+
+    const verificationSession = await this.sessionService.createVerificationSession(user.userId)
+
+    if(verificationSession.accessToken) {
+      reply.setCookie("verification_token",verificationSession.accessToken,{
+        httpOnly:true,
+        secure: process.env["NODE_ENV"] === "production",
+        sameSite:"lax",
+        path: "/"
+      })
+    }
+    return reply.status(202).send({ message: "Password reset request accepted.", methods });
+  }
+
+  async resetPassword(request: FastifyRequest<{Body:{newPassword: string, code: string, channel: Channel}}>, reply: FastifyReply) {
+    const userId = request.userId;
+    if(!userId) throw new UnauthorizedError("Unauthorized");
+    const { newPassword, code, channel } = request.body;
+
+    await this.authService.resetPassword(userId, code, newPassword, channel);
+
+    return reply.status(200).send({ message: "Password reset successfully" });
   }
 
   async resendEmailVerification(request: FastifyRequest, reply: FastifyReply) {
@@ -127,18 +218,33 @@ export class AuthController {
     return reply.status(204).send();
   }
 
-  async sendSudoVerification(request:FastifyRequest<{Params: {channel: string}}>, reply: FastifyReply){
-    if (!this.isVerificationChannel(request.params.channel)) {
+  async sendSudoVerification(request:FastifyRequest<{Body: {method: Channel}}>, reply: FastifyReply){
+    return this.sendSudoVerificationForMethod(request, reply, request.body.method);
+  }
+
+  async sendSudoVerificationByChannel(
+    request: FastifyRequest<{Params: {channel: string}}>,
+    reply: FastifyReply,
+  ) {
+    return this.sendSudoVerificationForMethod(request, reply, request.params.channel);
+  }
+
+  private async sendSudoVerificationForMethod(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    method: string,
+  ) {
+    if (!this.isChannel(method)) {
       return reply.code(400).send({ error: "Unsupported verification channel" });
     }
-    const purpose = VerificationPurpose.sudo;
-
-    return this.sendVerificationCode(
-      request,
-      reply,
-      request.params.channel === "email" ? VerificationChannel.email : VerificationChannel.phone,
-      purpose,
-    )
+    if (!request.userId) throw new UnauthorizedError("Access token missing");
+    if (method === "totp" || method === "recovery_code") {
+      const security = await this.userService.getSecurityInfo(request.userId!);
+      if (!security?.twoFactorSettings?.enabled) return reply.code(400).send({ error: "Two-factor authentication is not enabled" });
+      return reply.code(204).send();
+    }
+    const verificationChannel = method === "email" ? VerificationChannel.email : VerificationChannel.phone;
+    return this.sendVerificationCode(request, reply, verificationChannel, VerificationPurpose.sudo);
   }
 
   private async sendVerificationCode(
@@ -188,21 +294,32 @@ export class AuthController {
   }
 
   async verifySudoCode(
+    request: FastifyRequest<{ Body: { code: string; method: Channel } }>,
+    reply: FastifyReply,
+  ) {
+    return this.verifySudoMethod(request, reply, request.body.method, request.body.code);
+  }
+
+  async verifySudoCodeByChannel(
     request: FastifyRequest<{ Params: { channel: string }; Body: { code: string } }>,
     reply: FastifyReply,
   ) {
-    const channel = request.params.channel;
-    if (!this.isVerificationChannel(channel)) {
+    return this.verifySudoMethod(request, reply, request.params.channel, request.body.code);
+  }
+
+  private async verifySudoMethod(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    method: string,
+    code: string,
+  ) {
+    if (!this.isChannel(method)) {
       return reply.code(400).send({ error: "Unsupported verification channel" });
     }
 
     if (!request.userId) throw new UnauthorizedError("Access token missing");
 
-    await this.authService.verifySudoCode(
-      request.userId,
-      request.body.code,
-      channel === "email" ? VerificationChannel.email : VerificationChannel.phone,
-    );
+    await this.authService.verifySudoMethod(request.userId, code, method);
 
     if (!request.sessionId) throw new UnauthorizedError("Session missing");
     const sudoToken = await this.accessTokenService.create({
@@ -210,11 +327,12 @@ export class AuthController {
       sessionId: request.sessionId,
       purpose: "sudo",
     });
+    
     reply.setCookie("sudo_mode", sudoToken.accessToken, {
       httpOnly: true,
       secure: process.env["NODE_ENV"] === "production",
       sameSite: "lax",
-      path: "/api/account",
+      path: "/",
       maxAge: sudoToken.expiresIn,
     });
 
@@ -238,14 +356,25 @@ export class AuthController {
     return reply.status(204).send();
   }
 
-  private isVerificationChannel(channel: string): channel is "email" | "phone" {
-    return channel === "email" || channel === "phone";
+  private isChannel(channel: string): channel is Channel {
+    return channel === "email" || channel === "phone" || channel === "totp" || channel === "recovery_code";
   }
 
-  async validateAccessToken(request:FastifyRequest<{Body:{access_token:string}}>) {
+  async validateAccessToken(
+    request: FastifyRequest<{
+      Body: {
+        access_token: string;
+        purpose?: "access" | "verification" | "sudo";
+      };
+    }>,
+  ) {
 
     await ensureRedisConnection();
-    const data = await redis.get(`access_token:${request.body.access_token}`);
+    const purpose = request.body.purpose ?? "access";
+    if (!["access", "verification", "sudo"].includes(purpose)) {
+      throw new UnauthorizedError("Invalid token purpose");
+    }
+    const data = await redis.get(`${purpose}_token:${request.body.access_token}`);
 
     if (!data) {
       throw new UnauthorizedError("Invalid access token");
@@ -255,11 +384,17 @@ export class AuthController {
       userId: string;
       sessionId: string;
     };
+    const user = await this.userService.findById(session.userId);
+    if (user.status !== "active" || !(await this.sessionService.isActiveSession(session.sessionId))) {
+      throw new UnauthorizedError("Session is no longer active");
+    }
 
     return {
       valid: true,
       userId: session.userId,
       sessionId: session.sessionId,
+      role: user.role === "admin" ? user.adminRole ?? user.role : user.role,
+      userName: `${user.firstName} ${user.lastName}`.trim(),
     };
   }
 

@@ -55,9 +55,11 @@ enum VerificationPurpose {
   email_verification
   phone_verification
   two_factor
+  reset_password
   email_change
   phone_change
   sudo
+  admin_invitation
 
   @@map("verification_purpose")
 }
@@ -67,7 +69,7 @@ model User {
 
   firstName       String   @map("first_name") @db.VarChar(100)
   lastName        String   @map("last_name") @db.VarChar(100)
-  email           String   @unique
+  email           String?   @unique
   password        String   @map("password_hash")
   phone           String?  @unique @db.VarChar(30)
 
@@ -137,11 +139,12 @@ model VerificationCode {
   purpose     VerificationPurpose
   destination String
   codeHash    String              @map("code_hash")
+  attemptCount Int                @default(0) @map("attempt_count")
   expiresAt   DateTime            @map("expires_at") @db.Timestamptz(6)
   consumedAt  DateTime?           @map("consumed_at") @db.Timestamptz(6)
   createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose, expiresAt], map: "idx_verification_codes_user_purpose")
   @@map("verification_codes")

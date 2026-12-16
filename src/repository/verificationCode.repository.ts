@@ -1,8 +1,8 @@
 import { prisma } from "../database/prisma.js"
 import { Prisma } from "../generated/prisma/index.js"
-import { VerificationPurpose } from "../dto/VerificationCodeSchema.js"
+import { VerificationPurpose } from "../types/verification.js"
 
-import type { CreateVerificationCode } from "../dto/VerificationCodeSchema.js"
+import type { CreateVerificationCode } from "../types/verification.js"
 
 export class VerificationCodeRepository {
     
@@ -37,8 +37,10 @@ export class VerificationCodeRepository {
         userId: string,
         channel: "email" | "phone",
         purpose: VerificationPurpose,
+        tx?: Prisma.TransactionClient,
     ) {
-        await prisma.verificationCode.updateMany({
+        const db = tx ?? prisma;
+        await db.verificationCode.updateMany({
             where: {
                 userId,
                 channel,
@@ -54,6 +56,14 @@ export class VerificationCodeRepository {
         const result = await prisma.verificationCode.updateMany({
             where: { id, consumedAt: null },
             data: { consumedAt: new Date() },
+        });
+        return result.count === 1;
+    }
+
+    async incrementFailedAttempt(id: string) {
+        const result = await prisma.verificationCode.updateMany({
+            where: { id, consumedAt: null, attemptCount: { lt: 5 } },
+            data: { attemptCount: { increment: 1 } },
         });
         return result.count === 1;
     }

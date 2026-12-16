@@ -52,6 +52,26 @@ export class SessionRepository {
     });
   }
 
+  async findActiveWithRefreshTokens() {
+    return prisma.userSession.findMany({
+      where: {
+        refreshTokenHash: { not: null },
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+  }
+
+  async updateRefreshToken(id: string, refreshTokenHash: string) {
+    return prisma.userSession.update({
+      where: { id },
+      data: {
+        refreshTokenHash,
+        lastActiveAt: new Date(),
+      },
+    });
+  }
+
   async revoke(id: string) {
     return prisma.userSession.update({
       where: {

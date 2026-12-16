@@ -4,12 +4,15 @@ import {
   VerificationChannel,
   VerificationPurpose,
   type CreateVerificationCode,
-} from "../dto/VerificationCodeSchema.js";
+} from "../types/verification.js";
 
 import { VerificationCodeRepository } from "../repository/verificationCode.repository.js";
 import { EventService } from "./event.service.js";
 import type { Prisma } from "../generated/prisma/index.js";
+import { prisma } from "../database/prisma.js";
+import { VerificationRateLimitError } from "../errorHandler/EmailNotVerified.js";
 
+const RESEND_COOLDOWN_MS = 30_000;
 export class VerificationCodeService {
   constructor(
     private readonly verificationCodeRepository: VerificationCodeRepository,
@@ -20,7 +23,7 @@ export class VerificationCodeService {
       data: {
           userId: string;
           destination: string;
-      channel: VerificationChannel.email;
+        channel: VerificationChannel;
       purpose:VerificationPurpose;
     },
     tx?: Prisma.TransactionClient,
@@ -63,5 +66,33 @@ export class VerificationCodeService {
       VerificationId:verification.id,
       expiresAt,
     };
+  }
+
+  async replaceAdminInvitationCode(userId: string, destination: string, tx?: Prisma.TransactionClient) {
+    const activeCode = await this.verificationCodeRepository.findLatestActive(
+      userId,
+      VerificationChannel.email,
+      VerificationPurpose.admin_invitation,
+    );
+    if (activeCode && activeCode.createdAt.getTime() > Date.now() - RESEND_COOLDOWN_MS) {
+      throw new VerificationRateLimitError();
+    }
+
+    const replace = async (transaction: Prisma.TransactionClient) => {
+      await this.verificationCodeRepository.invalidateActive(
+        userId,
+        VerificationChannel.email,
+        VerificationPurpose.admin_invitation,
+        transaction,
+      );
+      return this.createVerificationCode({
+        userId,
+        channel: VerificationChannel.email,
+        destination,
+        purpose: VerificationPurpose.admin_invitation,
+      }, transaction);
+    };
+
+    return tx ? replace(tx) : prisma.$transaction(replace);
   }
 }
