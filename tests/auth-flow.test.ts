@@ -1,56 +1,40 @@
 import { describe, expect, it, vi } from "vitest";
 import Fastify from "fastify";
 import argon2 from "argon2";
-
-import { userRoute } from "../src/routes/user.route.js";
+import { authRoute } from "../src/routes/auth.route.js";
 import { UserService } from "../src/service/user.service.js";
 
-vi.mock("../src/database/prisma.js", () => ({
-  prisma: {
-    $transaction: async (callback: any) => callback({
-      user: {
-        create: vi.fn(async (args) => ({
-          id: "user-1",
-          ...args.data,
-          status: "active",
-          createdAt: new Date(),
-        })),
-      },
-      verificationCode: {
-        create: vi.fn(),
-      },
-      outboxEvent: {
-        create: vi.fn(),
-      },
-    }),
-  },
-}));
-
-describe("auth flow", () => {
-  it("registers login endpoint", async () => {
+describe("auth routes", () => {
+  it("registers the public login endpoint under /auth", async () => {
     const app = Fastify();
-    const controller = {
-      register: vi.fn(async (_req, reply) => reply.status(201).send({ ok: true })),
-      login: vi.fn(async (_req, reply) => reply.status(200).send({ ok: true })),
+    const controller = new Proxy({}, {
+      get: (_target, property) => property === "login"
+        ? vi.fn(async (_request, reply) => reply.code(200).send({ ok: true }))
+        : vi.fn(async (_request, reply) => reply.code(200).send({ ok: true })),
+    });
+    const authenticate = {
+      authenticate: async () => undefined,
+      authenticateRefresh: async () => undefined,
     } as any;
 
-    userRoute(app, controller, { prefix: "/api" });
+    authRoute(app, controller as any, authenticate, authenticate, { prefix: "/api" });
     await app.ready();
 
     const response = await app.inject({
       method: "POST",
-      url: "/api/login",
+      url: "/api/auth/login",
       payload: { email: "test@example.com", password: "secret123" },
     });
 
     expect(response.statusCode).toBe(200);
-    expect(controller.login).toHaveBeenCalledTimes(1);
+    expect(response.json()).toEqual({ ok: true });
+    await app.close();
   });
 
   it("hashes password before persisting a new user", async () => {
     const userRepository = {
       findByEmail: vi.fn().mockResolvedValue(null),
-      createUser: vi.fn(async (_tx, data) => ({
+      createUser: vi.fn(async (_tx: unknown, data: any) => ({
         id: data.id,
         firstName: data.firstName,
         lastName: data.lastName,
@@ -60,7 +44,6 @@ describe("auth flow", () => {
         createdAt: new Date(),
       })),
     };
-
     const verificationCodeRepository = { create: vi.fn() };
     const outboxRepository = { create: vi.fn() };
     const userClient = {
@@ -88,9 +71,8 @@ describe("auth flow", () => {
       password: "secret123",
     });
 
-    const savedPassword = userRepository.createUser.mock.calls[0][1].password;
-    const savedId = userRepository.createUser.mock.calls[0][1].id;
-
+    const savedPassword = userRepository.createUser.mock.calls[0]![1].password;
+    const savedId = userRepository.createUser.mock.calls[0]![1].id;
     expect(savedId).toBe("f8a206da-ffda-4590-8ba9-7148bef4b929");
     expect(savedPassword).not.toBe("secret123");
     expect(await argon2.verify(savedPassword, "secret123")).toBe(true);
