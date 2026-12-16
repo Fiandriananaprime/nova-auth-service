@@ -20,6 +20,18 @@ export class AuthController {
     private readonly accessTokenService: AccessTokenService,
   ) {}
 
+  async acceptAdminInvitation(
+    request: FastifyRequest<{ Body: { email: string; code: string; newPassword: string } }>,
+    reply: FastifyReply,
+  ) {
+    await this.authService.acceptAdminInvitation(
+      request.body.email,
+      request.body.code,
+      request.body.newPassword,
+    );
+    return reply.code(204).send();
+  }
+
   async register(
     request: FastifyRequest,
     reply: FastifyReply,
@@ -373,6 +385,9 @@ export class AuthController {
       sessionId: string;
     };
     const user = await this.userService.findById(session.userId);
+    if (user.status !== "active" || !(await this.sessionService.isActiveSession(session.sessionId))) {
+      throw new UnauthorizedError("Session is no longer active");
+    }
 
     return {
       valid: true,

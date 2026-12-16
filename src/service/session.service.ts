@@ -5,6 +5,7 @@ import { AccessTokenService } from "./accessToken.service.js";
 import type { UserRepository } from "../repository/user.repository.js";
 import type { Session } from "../types/session.js";
 import { UserNotFoundError } from "../errorHandler/UserError.js";
+import { UnauthorizedError } from "../errorHandler/InvalidCredentialError.js";
 
 export class SessionService {
   constructor(
@@ -128,6 +129,7 @@ export class SessionService {
 
     const user = await this.userRepository.findById(matchedSession.userId);
     if (!user) throw new UserNotFoundError();
+    if (user.status !== "active") throw new UnauthorizedError("Account is not active");
 
     const { accessToken, expiresIn } = await this.accessTokenService.create({
       userId: matchedSession.userId,
@@ -143,5 +145,9 @@ export class SessionService {
       session: matchedSession,
       user,
     };
+  }
+
+  async isActiveSession(sessionId: string): Promise<boolean> {
+    return (await this.sessionRepository.findActiveById(sessionId)) !== null;
   }
 }

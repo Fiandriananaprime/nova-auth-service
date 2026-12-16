@@ -23,4 +23,5 @@ export enum VerificationPurpose {
   email_change = "email_change",
   phone_change = "phone_change",
   sudo = "sudo",
+  admin_invitation = "admin_invitation",
 }

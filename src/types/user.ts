@@ -21,6 +21,7 @@ export type CreateUserDto = {
   firstName: string;
   lastName: string;
   role: UserRole;
+  adminRole?: AdminRole;
   email: string | null;
   phone: string | null;
   password: string;
@@ -37,4 +38,17 @@ export type AuthMe = {
   adminRole: AdminRole | null;
   emailVerified: boolean;
   phoneVerified: boolean;
+};
+
+export type AdminAccountRole = "super_admin" | "admin" | "moderator" | "delivery";
+export type AdminAccountStatus = "active" | "suspended";
+export type InvitableAdminRole = Exclude<AdminAccountRole, "super_admin">;
+
+export type CreateAdminInvitation = {
+  firstName: string;
+  lastName: string;
+  email: string;
+  adminRole: InvitableAdminRole;
+  creatorId: string;
+  creatorRole: "admin" | "super_admin";
 };

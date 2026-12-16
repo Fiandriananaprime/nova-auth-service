@@ -1,4 +1,4 @@
-import type { Address } from "@Fiandriananaprime/nova_api_type";
+import type { Address, AdminRole, UserRole } from "@Fiandriananaprime/nova_api_type";
 import {
   ExternalServiceError,
   UpstreamServiceError,
@@ -22,6 +22,15 @@ export type UserProfileUpdate = {
 
 export class UserClient {
   constructor(private readonly baseUrl: string) {}
+
+  private internalHeaders(): Record<string, string> {
+    const token = process.env["INTERNAL_SERVICE_TOKEN"];
+    if (!token) throw new ExternalServiceError("user", "calling an internal endpoint");
+    return {
+      "Content-Type": "application/json",
+      "x-internal-service-token": token,
+    };
+  }
 
   private async throwResponseError(
     response: Response,
@@ -65,12 +74,12 @@ export class UserClient {
     lastName: string;
     email: string | null;
     phone: string | null;
+    role?: UserRole;
+    adminRole?: AdminRole;
   }): Promise<UserClientResponse> {
     const response = await fetch(`${this.baseUrl}/internal/users`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: this.internalHeaders(),
       body: JSON.stringify(data),
       signal: AbortSignal.timeout(5000),
     });
@@ -85,7 +94,7 @@ export class UserClient {
   async getUserAddresses(userId: string): Promise<{address:Address[]}> {
     const response = await fetch(
       `${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/addresses`,
-      { signal: AbortSignal.timeout(5000) },
+      { headers: this.internalHeaders(), signal: AbortSignal.timeout(5000) },
     );
     if(!response.ok) {
       await this.throwResponseError(response, "fetching addresses");
@@ -98,7 +107,7 @@ export class UserClient {
       `${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/profile`,
       {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: this.internalHeaders(),
         body: JSON.stringify(data),
         signal: AbortSignal.timeout(5000),
       },
@@ -108,19 +117,13 @@ export class UserClient {
   }
 
   async activateSellerRole(userId: string): Promise<void> {
-    const token = process.env["INTERNAL_SERVICE_TOKEN"];
-    if (!token) throw new ExternalServiceError("user", "activating the seller role");
-
     let response: Response;
     try {
       response = await fetch(
         `${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/role`,
         {
           method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            "x-internal-service-token": token,
-          },
+          headers: this.internalHeaders(),
           body: JSON.stringify({ role: "seller" }),
           signal: AbortSignal.timeout(5000),
         },
@@ -137,6 +140,8 @@ export class UserClient {
         `${this.baseUrl}/internal/users/${id}`,
         {
         method: "DELETE",
+        headers: this.internalHeaders(),
+        signal: AbortSignal.timeout(5000),
         },
     );
 

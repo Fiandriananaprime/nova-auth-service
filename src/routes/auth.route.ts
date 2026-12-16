@@ -1,7 +1,16 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { AuthController } from "../controller/auth.controller.js";
 import { Authenticate } from "../middleware/authenticate.middleware.js";
-import { createUserSchema, requestLogin, requestVerify, requestForgotPassword, requestSudoMethod, requestSudoVerify, requestPasswordReset } from "../schema/user.schema.js";
+import {
+  acceptAdminInvitationSchema,
+  createUserSchema,
+  requestLogin,
+  requestVerify,
+  requestForgotPassword,
+  requestSudoMethod,
+  requestSudoVerify,
+  requestPasswordReset,
+} from "../schema/user.schema.js";
 
 import { requireCsrf } from "../middleware/csrf.middleware.js";
 
@@ -15,6 +24,12 @@ export const authRoute = (
 
   
   app.register((router) => {
+    router.post<{ Body: { email: string; code: string; newPassword: string } }>(
+      "/auth/admin-invitation/accept",
+      { schema: { body: acceptAdminInvitationSchema } },
+      userControler.acceptAdminInvitation.bind(userControler),
+    );
+
     router.post(
       "/auth/register",
       { schema: { body: createUserSchema } },

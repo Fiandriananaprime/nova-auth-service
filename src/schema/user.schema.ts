@@ -100,3 +100,14 @@ export const requestPasswordReset = {
   },
   additionalProperties: false,
 } as const;
+
+export const acceptAdminInvitationSchema = {
+  type: "object",
+  required: ["email", "code", "newPassword"],
+  properties: {
+    email: { type: "string", format: "email", maxLength: 255 },
+    code: { type: "string", minLength: 6, maxLength: 6, pattern: "^[0-9]{6}$" },
+    newPassword: { type: "string", minLength: 8, maxLength: 100 },
+  },
+  additionalProperties: false,
+} as const;

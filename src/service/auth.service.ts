@@ -3,7 +3,7 @@ import argon2 from "argon2";
 import { UserRepository } from "../repository/user.repository.js";
 
 
-import { InvalidCredentialsError } from "../errorHandler/InvalidCredentialError.js";
+import { InvalidCredentialsError, LowStrengthPasswordError } from "../errorHandler/InvalidCredentialError.js";
 import {
   EmailNotVerifiedError,
   ExpiredVerificationCode,
@@ -20,6 +20,7 @@ import type { VerificationCodeRepository } from "../repository/verificationCode.
 import { UserNotFoundError } from "../errorHandler/UserError.js";
 import type { TwoFactorService } from "./twoFactor.service.js";
 import type { Channel } from "../types/verification.js";
+import { isStrongPassword } from "../utils/password-policy.js";
 
 
 const RESEND_COOLDOWN_MS = 30_000;
@@ -40,15 +41,16 @@ export class AuthService {
     let user;
     if ( data.identifier.includes("@") ) {
        user = await this.userRepository.findByEmail(data.identifier);
-       if (user && !user.emailVerified) throw new EmailNotVerifiedError();
     } else {
        user = await this.userRepository.findByPhone(data.identifier);
-        if (user && !user.phoneVerified) throw new PhoneNotVerifiedError();
     }
 
     if (!user) {
       throw new InvalidCredentialsError();
     }
+    if (user.status !== "active") throw new InvalidCredentialsError();
+    if (data.identifier.includes("@") && !user.emailVerified) throw new EmailNotVerifiedError();
+    if (!data.identifier.includes("@") && !user.phoneVerified) throw new PhoneNotVerifiedError();
 
     const validPassword = await argon2.verify( user.password, data.password);
 
@@ -59,6 +61,33 @@ export class AuthService {
     const { password, ...safeUser } = user;
 
     return safeUser;
+  }
+
+  async acceptAdminInvitation(email: string, code: string, newPassword: string) {
+    if (!isStrongPassword(newPassword)) throw new LowStrengthPasswordError();
+
+    const user = await this.userRepository.findByEmail(email.trim().toLowerCase());
+    if (!user || user.role !== "admin" || !user.adminRole || user.emailVerified || user.status !== "active") {
+      throw new InvalidCredentialsError();
+    }
+
+    const verification = await this.verificationRepository.findLatestActive(
+      user.id,
+      VerificationChannel.email,
+      VerificationPurpose.admin_invitation,
+    );
+    if (!verification) throw new VerificationNotFound();
+    if (verification.expiresAt < new Date()) throw new ExpiredVerificationCode();
+    if (verification.attemptCount >= 5) throw new VerificationRateLimitError();
+    if (!(await argon2.verify(verification.codeHash, code))) {
+      if (!(await this.verificationRepository.incrementFailedAttempt(verification.id))) {
+        throw new VerificationRateLimitError();
+      }
+      throw new InvalidVerificationCode();
+    }
+
+    const passwordHash = await argon2.hash(newPassword);
+    await this.userRepository.completeAdminInvitation(user.id, verification.id, passwordHash);
   }
 
   async requestPasswordReset(userId: string, identifier: string, method?: Channel) {

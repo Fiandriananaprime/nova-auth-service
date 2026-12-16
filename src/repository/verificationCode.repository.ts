@@ -37,8 +37,10 @@ export class VerificationCodeRepository {
         userId: string,
         channel: "email" | "phone",
         purpose: VerificationPurpose,
+        tx?: Prisma.TransactionClient,
     ) {
-        await prisma.verificationCode.updateMany({
+        const db = tx ?? prisma;
+        await db.verificationCode.updateMany({
             where: {
                 userId,
                 channel,
@@ -54,6 +56,14 @@ export class VerificationCodeRepository {
         const result = await prisma.verificationCode.updateMany({
             where: { id, consumedAt: null },
             data: { consumedAt: new Date() },
+        });
+        return result.count === 1;
+    }
+
+    async incrementFailedAttempt(id: string) {
+        const result = await prisma.verificationCode.updateMany({
+            where: { id, consumedAt: null, attemptCount: { lt: 5 } },
+            data: { attemptCount: { increment: 1 } },
         });
         return result.count === 1;
     }

@@ -1,9 +1,15 @@
 import argon2 from "argon2";
+import { randomBytes } from "node:crypto";
 
 import { prisma } from "../database/prisma.js";
 import { UserAlreadyExists, UserNotFoundError } from "../errorHandler/UserError.js";
 
-import type { RegisterRequest } from "../types/user.js";
+import type {
+  AdminAccountRole,
+  AdminAccountStatus,
+  CreateAdminInvitation,
+  RegisterRequest,
+} from "../types/user.js";
 
 import { UserRepository } from "../repository/user.repository.js";
 import { UserClient, type UserProfileUpdate } from "../client/user.client.js";
@@ -12,6 +18,7 @@ import { VerificationChannel, VerificationPurpose } from "../types/verification.
 import type { AuthMe } from "../types/user.js";
 import { LowStrengthPasswordError } from "../errorHandler/InvalidCredentialError.js";
 import { AppError } from "../errorHandler/AppError.js";
+import { isStrongPassword } from "../utils/password-policy.js";
 
 export class UserService {
   constructor(
@@ -20,15 +27,6 @@ export class UserService {
     private readonly verificationCodeService: VerificationCodeService,
   ) {}
 
-  private isStrongPassword(password: string) {
-    return (
-      password.length >= 8 &&
-      /[A-Z]/.test(password) &&
-      /[a-z]/.test(password) &&
-      /\d/.test(password) &&
-      /[^A-Za-z0-9]/.test(password)
-    );
-  }
   async createUser(data: RegisterRequest) {
     let existingUser;
     if(data.email)  existingUser = await this.userRepository.findByEmail(data.email);
@@ -45,7 +43,7 @@ export class UserService {
       phone: data.phone ?? null,
     });
     
-    if(!this.isStrongPassword(data.password)){
+    if(!isStrongPassword(data.password)){
       await this.deleteCreatedUser(user.id);
       throw new LowStrengthPasswordError();
     }
@@ -81,6 +79,110 @@ export class UserService {
       await this.deleteCreatedUser(user.id);
       throw error;
     }
+  }
+
+  async createAdminInvitation(data: CreateAdminInvitation) {
+    if (data.adminRole === "admin" && data.creatorRole !== "super_admin") {
+      throw new AppError("ADMIN_ROLE_REQUIRED", 403, "Only a super administrator can invite administrators");
+    }
+
+    const email = data.email.trim().toLowerCase();
+    const existing = await this.userRepository.findByEmail(email);
+    if (existing) {
+      if (existing.role !== "admin" || existing.adminRole !== data.adminRole
+          || existing.emailVerified || existing.status !== "active") {
+        throw new UserAlreadyExists();
+      }
+      await this.verificationCodeService.replaceAdminInvitationCode(existing.id, email);
+      return {
+        id: existing.id,
+        firstName: existing.firstName,
+        lastName: existing.lastName,
+        email: existing.email,
+        role: existing.role,
+        adminRole: existing.adminRole,
+        status: existing.status,
+        emailVerified: existing.emailVerified,
+        createdAt: existing.createdAt,
+        invitationPending: true,
+      };
+    }
+
+    const profile = await this.userClient.createUser({
+      firstName: data.firstName.trim(),
+      lastName: data.lastName.trim(),
+      email,
+      phone: null,
+      role: "admin",
+      adminRole: data.adminRole,
+    });
+
+    try {
+      const password = await argon2.hash(randomBytes(32).toString("base64url"));
+      return await prisma.$transaction(async (tx) => {
+        const account = await this.userRepository.createUser(tx, {
+          id: profile.id,
+          firstName: data.firstName.trim(),
+          lastName: data.lastName.trim(),
+          email,
+          phone: null,
+          password,
+          role: "admin",
+          adminRole: data.adminRole,
+        });
+        await this.verificationCodeService.replaceAdminInvitationCode(profile.id, email, tx);
+        return { ...account, invitationPending: true };
+      });
+    } catch (error) {
+      await this.deleteCreatedUser(profile.id);
+      throw error;
+    }
+  }
+
+  async listAdminAccounts(input: {
+    search?: string;
+    adminRole?: AdminAccountRole;
+    status?: AdminAccountStatus;
+    page: number;
+    limit: number;
+  }) {
+    const result = await this.userRepository.listAdminAccounts(input);
+    return {
+      data: result.data.map((account) => ({
+        ...account,
+        invitationPending: !account.emailVerified,
+      })),
+      meta: {
+        page: input.page,
+        limit: input.limit,
+        total: result.total,
+        pages: result.total === 0 ? 0 : Math.ceil(result.total / input.limit),
+      },
+    };
+  }
+
+  async getAdminAccount(id: string) {
+    const account = await this.userRepository.findAdminAccount(id);
+    if (!account) throw new UserNotFoundError("Administrator account not found");
+    return { ...account, invitationPending: !account.emailVerified };
+  }
+
+  async updateAdminAccountStatus(
+    id: string,
+    status: AdminAccountStatus,
+    actorId: string,
+    actorRole: "admin" | "super_admin",
+  ) {
+    const account = await this.getAdminAccount(id);
+    if (status === "suspended" && id === actorId) {
+      throw new AppError("ADMIN_SELF_SUSPENSION", 409, "You cannot suspend your own account");
+    }
+    if (account.adminRole === "super_admin" && actorRole !== "super_admin") {
+      throw new AppError("ADMIN_ROLE_REQUIRED", 403, "Only a super administrator can manage a super administrator account");
+    }
+    const updated = await this.userRepository.updateAdminAccountStatus(id, status);
+    if (!updated) throw new UserNotFoundError("Administrator account not found");
+    return { ...updated, invitationPending: !updated.emailVerified };
   }
 
   private async deleteCreatedUser(userId: string): Promise<void> {

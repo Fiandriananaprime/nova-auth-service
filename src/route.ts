@@ -21,6 +21,7 @@ import { AccountController } from "./controller/account.controller.js";
 import { TwoFactorRepository } from "./repository/twoFactor.repository.js";
 import { TwoFactorService } from "./service/twoFactor.service.js";
 import { SellerActivationController } from "./controller/seller-activation.controller.js";
+import { AdminAccountsInternalController } from "./controller/admin-accounts-internal.controller.js";
  
 
 export const routes = (app: FastifyInstance) => {
@@ -45,6 +46,7 @@ export const routes = (app: FastifyInstance) => {
   const authController = new AuthController(userService, sessionService, authService, accessTokenService);
   const accountController = new AccountController(userService,sessionService,authService,twoFactorService);
   const sellerActivationController = new SellerActivationController(userService);
+  const adminAccountsController = new AdminAccountsInternalController(userService);
 
   //Middleware
   const authenticateMiddleware = new Authenticate(accessTokenService,sessionRepository,"access")
@@ -54,5 +56,5 @@ export const routes = (app: FastifyInstance) => {
   //Routes
   authRoute(app, authController,authenticateMiddleware,verificationMiddleware, { prefix: "/api" });
   accountRoute(app,accountController,authenticateMiddleware,sudoMiddleware,{prefix:"/api"});
-  InternalRoute(app,authController,sellerActivationController,{prefix:"/internal"})
+  InternalRoute(app,authController,sellerActivationController,adminAccountsController,{prefix: "/internal"})
 };
