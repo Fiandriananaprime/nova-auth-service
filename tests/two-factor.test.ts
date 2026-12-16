@@ -20,28 +20,37 @@ describe("TOTP verification", () => {
   const createService = () => new TwoFactorService(
     {
       findByUserId: vi.fn().mockResolvedValue({
+        userId: "user-1",
         enabled: true,
-        secret: "encrypted-secret",
+        secretEncrypted: "iv:tag:ciphertext",
+        createdAt: new Date(),
       }),
     } as any,
     {} as any,
   );
 
-  it("passes a six-digit numeric code to the TOTP verifier", async () => {
+  it("decrypts the persisted secretEncrypted value before TOTP verification", async () => {
     verifyMock.mockResolvedValue(true);
-    vi.spyOn(EncryptionService.prototype, "decrypt").mockReturnValue("decrypted-secret");
+    const decrypt = vi.spyOn(EncryptionService.prototype, "decrypt").mockReturnValue("decrypted-secret");
 
     await expect(createService().verifyTotpCode("user-1", "123456")).resolves.toBeUndefined();
 
-    expect(verifyMock).toHaveBeenCalledWith({
-      secret: "decrypted-secret",
-      token: "123456",
-    });
+    expect(decrypt).toHaveBeenCalledWith("iv:tag:ciphertext");
+    expect(verifyMock).toHaveBeenCalledWith({ secret: "decrypted-secret", token: "123456" });
   });
 
   it("rejects a code that is not exactly six numeric digits", async () => {
     await expect(createService().verifyTotpCode("user-1", "12A456"))
       .rejects.toBeInstanceOf(InvalidTwoFactorCodeError);
+    expect(verifyMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects enabled settings without an encrypted secret", async () => {
+    const service = new TwoFactorService(
+      { findByUserId: vi.fn().mockResolvedValue({ enabled: true, secretEncrypted: null }) } as any,
+      {} as any,
+    );
+    await expect(service.verifyTotpCode("user-1", "123456")).rejects.toBeDefined();
     expect(verifyMock).not.toHaveBeenCalled();
   });
 });

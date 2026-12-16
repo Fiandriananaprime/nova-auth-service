@@ -7,32 +7,31 @@ Identity, credentials, authentication sessions, and account security for NovaMar
 ## Responsibilities
 
 - Registration, login, logout, and session refresh.
-- Access, refresh, verification, and sudo authentication purposes using secure cookies.
-- CSRF token validation for cookie-authenticated state changes.
-- Password recovery/reset and email/phone verification flows.
-- Account security: session listing/revocation, TOTP two-factor authentication, and recovery codes.
+- Secure access, refresh, verification, and sudo authentication cookies.
+- CSRF validation for cookie-authenticated state changes.
+- Password recovery/reset and email/phone verification.
+- Session listing/revocation, TOTP two-factor authentication, and recovery codes.
 - Internal token validation and trusted service-to-service endpoints.
 - Admin invitation acceptance and seller activation support.
 
-User profile data, addresses, and preferences belong to `Nova_user_service`; this service owns identity and authentication.
+## Gateway boundary additions
+
+- Require the shared high-entropy `INTERNAL_SERVICE_TOKEN` on every Auth HTTP route except public health probes.
+- Keep explicit internal-route authentication and use constant-time token comparison.
+- Configure the API Gateway to strip client-supplied internal-token headers and inject its server-side credential.
+- Keep Auth on a private network; the service token does not replace network isolation.
 
 ## Main route groups
 
-Routes are registered from `src/routes/` through `src/route.ts`. Important groups include:
-
 - `/auth/*`: registration, login, refresh/logout, verification, password recovery, and invitation acceptance.
 - `/account/*`: profile-security operations, sessions, and 2FA controls.
-- `/internal/*`: gateway token/CSRF validation and other authenticated internal operations.
+- `/internal/*`: gateway token/CSRF validation and authenticated internal operations.
 
-Consult the route modules for exact methods, schemas, and prefix composition.
+Exact methods and schemas are defined in `src/routes/` and `src/route.ts`.
 
 ## Requirements
 
-- Node.js 22+
-- npm
-- PostgreSQL
-- Redis
-- RabbitMQ
+- Node.js 22+, npm, PostgreSQL, Redis, and RabbitMQ.
 
 ## Local setup
 
@@ -44,7 +43,7 @@ npm run prisma:migrate
 npm run dev
 ```
 
-Build, test, and production migrations:
+## Build and test
 
 ```bash
 npm run build
@@ -55,25 +54,12 @@ npm start
 
 Default port: `3001`.
 
-## Configuration
+## Configuration and security
 
-Configure `DATABASE_URL`, `REDIS_URL`, `RABBITMQ_URL`, `PORT`, cookie policy, provider settings, and the shared high-entropy `INTERNAL_SERVICE_TOKEN`. Configure the TOTP encryption key separately. Do not commit secrets.
+Configure `DATABASE_URL`, `REDIS_URL`, `RABBITMQ_URL`, `PORT`, cookie policy, provider settings, the shared `INTERNAL_SERVICE_TOKEN`, and the TOTP encryption key. Never commit secrets or log credentials, tokens, or recovery codes.
 
-## Architecture and security
-
-- The API Gateway is the public entry point; keep this service on a private network.
-- Internal endpoints require the shared service credential.
-- Store identity/session secrets in the configured secure stores; do not log credentials, tokens, or recovery codes.
-- Use migrations for schema changes and keep user-owned profile data in the User service.
-
-## Project layout
-
-- `src/routes/`: HTTP route modules.
-- `src/controller/`: request orchestration.
-- `src/middleware/`: authentication, CSRF, and internal service guards.
-- `src/database/` and `prisma/`: persistence and schema.
-- `src/config/`: Redis and RabbitMQ configuration.
+The Gateway is the public entry point. Keep this service private. User profile data, addresses, and preferences belong to `Nova_user_service`; this service owns identity and authentication.
 
 ## CI
 
-GitHub Actions runs dependency installation, Prisma generation, TypeScript build, and Vitest. The workflow requires read access to the private NovaMarket npm packages.
+GitHub Actions installs private dependencies, generates Prisma Client, builds TypeScript, and runs Vitest. Actions requires read access to the private NovaMarket npm packages.
