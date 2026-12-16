@@ -63,10 +63,14 @@ export class SessionService {
       remember: data.remember,
     });
 
+    const user = await this.userRepository.findById(data.userId);
+    if (!user) throw new UserNotFoundError();
+
     const { accessToken, expiresIn } =
       await this.accessTokenService.create({
         userId: data.userId,
         sessionId: session.id,
+        role: user.role === "admin" ? user.adminRole ?? user.role : user.role,
         purpose:"access"
       });
 
@@ -122,12 +126,15 @@ export class SessionService {
     const nextRefreshTokenHash = await argon2.hash(nextRefreshToken);
     await this.sessionRepository.updateRefreshToken(matchedSession.id, nextRefreshTokenHash);
 
+    const user = await this.userRepository.findById(matchedSession.userId);
+    if (!user) throw new UserNotFoundError();
+
     const { accessToken, expiresIn } = await this.accessTokenService.create({
       userId: matchedSession.userId,
       sessionId: matchedSession.id,
+      role: user.role === "admin" ? user.adminRole ?? user.role : user.role,
       purpose: "access",
     });
-    const user = await this.userRepository.findById(matchedSession.userId);
 
     return {
       accessToken,

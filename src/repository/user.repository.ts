@@ -52,6 +52,25 @@ export class UserRepository {
         return prisma.user.update({ where: { id }, data });
     }
 
+    async activateSeller(id: string) {
+        await prisma.user.updateMany({
+            where: { id, status: "active", role: "buyer" },
+            data: { role: "seller" },
+        });
+        return prisma.user.findUnique({
+            where: { id },
+            select: {
+                id: true,
+                firstName: true,
+                lastName: true,
+                email: true,
+                phone: true,
+                role: true,
+                status: true,
+            },
+        });
+    }
+
     async findAccountById(id: string) {
         return prisma.user.findUnique({where: { id }});
     }

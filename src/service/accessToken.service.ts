@@ -2,12 +2,16 @@ import { randomBytes } from "node:crypto";
 import { createClient } from "redis";
 import { env } from "../config/env.js";
 import { ensureRedisConnection, redis } from "../database/redis.js";
+import type { AuthMe } from "../types/user.js";
+
+type SessionRole = AuthMe["role"] | NonNullable<AuthMe["adminRole"]>;
 
 type AuthPurpose = "access" | "verification" | "sudo";
 
 type TokenData = {
   userId: string;
   sessionId: string;
+  role?: SessionRole;
   verificationId?: string;
 };
 
@@ -21,6 +25,7 @@ export class AccessTokenService {
   async create(data: {
     userId: string;
     sessionId: string;
+    role?: SessionRole;
     verificationId?: string;
     purpose: AuthPurpose;
   }) {
@@ -34,6 +39,7 @@ export class AccessTokenService {
       JSON.stringify({
         userId: data.userId,
         sessionId: data.sessionId,
+        ...(data.role && { role: data.role }),
         ...(data.verificationId && {
           verificationId: data.verificationId,
         }),

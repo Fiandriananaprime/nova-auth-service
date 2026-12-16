@@ -390,7 +390,18 @@ paths:
               required: [access_token]
               properties: { access_token: { type: string } }
       responses:
-        '200': { description: Token validation result }
+        '200':
+          description: Token validation result including the current account role
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, userId, sessionId, role]
+                properties:
+                  valid: { type: boolean }
+                  userId: { type: string, format: uuid }
+                  sessionId: { type: string, format: uuid }
+                  role: { type: string, enum: [buyer, seller, admin, super_admin, moderator, delivery] }
         '401': { description: Invalid token }
 
   /internal/validate-csrf:
@@ -420,6 +431,33 @@ paths:
                 properties:
                   valid: { type: boolean }
         '401': { description: Invalid or expired access token or CSRF token }
+
+  /internal/users/{userId}/seller-role:
+    post:
+      tags: [Internal]
+      operationId: activateApprovedSeller
+      summary: Activate an approved seller account
+      description: Requires x-internal-service-token. Called by admin-service after the application is approved.
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: x-internal-service-token
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200': { description: Activated seller identity and contact fields }
+        '401': { description: Invalid internal service token }
+        '409': { description: Account cannot be activated as a seller }
   
   /health:
     get:

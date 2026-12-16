@@ -65,6 +65,8 @@ export const authRoute = (
 
     router.post<{Body: {email: string}}>("/auth/email/send-verification",userControler.sendEmailVerification.bind(userControler));
     router.post<{Body: {phone: string}}>("/auth/phone/send-verification",userControler.sendPhoneVerification.bind(userControler));
+    router.post<{Body: {email: string}}>("/auth/email/verification",userControler.sendEmailVerification.bind(userControler));
+    router.post<{Body: {phone: string}}>("/auth/phone/verification",userControler.sendPhoneVerification.bind(userControler));
 
     
     router.post<{Params: {channel: string}}>(
@@ -103,6 +105,10 @@ export const authRoute = (
       { schema: { body: requestSudoMethod }, preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")] },
       userControler.sendSudoVerification.bind(userControler)
     );
+    router.post<{Params: {channel: string}}>("/auth/sudo/:channel",
+      { preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")] },
+      userControler.sendSudoVerificationByChannel.bind(userControler)
+    );
 
     router.post<{Body: {code: string; method: "email" | "phone" | "totp" | "recovery_code"}}>("/auth/sudo/verify", 
       {
@@ -110,5 +116,12 @@ export const authRoute = (
         preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")],
       },
       userControler.verifySudoCode.bind(userControler),
+    );
+    router.post<{Params: {channel: string}; Body: {code: string}}>("/auth/sudo/:channel/verify",
+      {
+        schema: { body: requestVerify },
+        preHandler: [authenticate.authenticate.bind(authenticate), requireCsrf("access")],
+      },
+      userControler.verifySudoCodeByChannel.bind(userControler)
     );
   }, option)};

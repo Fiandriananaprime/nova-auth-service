@@ -11,6 +11,7 @@ import { VerificationCodeService } from "./verificationCode.service.js";
 import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
 import type { AuthMe } from "../types/user.js";
 import { LowStrengthPasswordError } from "../errorHandler/InvalidCredentialError.js";
+import { AppError } from "../errorHandler/AppError.js";
 
 export class UserService {
   constructor(
@@ -182,6 +183,30 @@ export class UserService {
 
   async getSecurityInfo(userId: string) {
     return this.userRepository.getSecurityInfo(userId);
+  }
+
+  async activateSeller(userId: string) {
+    const user = await this.userRepository.findAccountById(userId);
+    if (!user) throw new UserNotFoundError();
+    if (user.status !== "active" || user.role === "admin") {
+      throw new AppError("SELLER_ACTIVATION_NOT_ALLOWED", 409, "This account cannot be activated as a seller");
+    }
+
+    const activated = user.role === "seller"
+      ? user
+      : await this.userRepository.activateSeller(userId);
+    if (activated?.status !== "active" || activated.role !== "seller") {
+      throw new AppError("SELLER_ACTIVATION_NOT_ALLOWED", 409, "This account cannot be activated as a seller");
+    }
+
+    await this.userClient.activateSellerRole(userId);
+    return {
+      userId: activated.id,
+      firstName: activated.firstName,
+      lastName: activated.lastName,
+      email: activated.email,
+      phone: activated.phone,
+    };
   }
 
   async getProfile(userId: string) {

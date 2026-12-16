@@ -207,10 +207,25 @@ export class AuthController {
   }
 
   async sendSudoVerification(request:FastifyRequest<{Body: {method: Channel}}>, reply: FastifyReply){
-    const method = request.body.method;
+    return this.sendSudoVerificationForMethod(request, reply, request.body.method);
+  }
+
+  async sendSudoVerificationByChannel(
+    request: FastifyRequest<{Params: {channel: string}}>,
+    reply: FastifyReply,
+  ) {
+    return this.sendSudoVerificationForMethod(request, reply, request.params.channel);
+  }
+
+  private async sendSudoVerificationForMethod(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    method: string,
+  ) {
     if (!this.isChannel(method)) {
       return reply.code(400).send({ error: "Unsupported verification channel" });
     }
+    if (!request.userId) throw new UnauthorizedError("Access token missing");
     if (method === "totp" || method === "recovery_code") {
       const security = await this.userService.getSecurityInfo(request.userId!);
       if (!security?.twoFactorSettings?.enabled) return reply.code(400).send({ error: "Two-factor authentication is not enabled" });
@@ -270,14 +285,29 @@ export class AuthController {
     request: FastifyRequest<{ Body: { code: string; method: Channel } }>,
     reply: FastifyReply,
   ) {
-    const method = request.body.method;
+    return this.verifySudoMethod(request, reply, request.body.method, request.body.code);
+  }
+
+  async verifySudoCodeByChannel(
+    request: FastifyRequest<{ Params: { channel: string }; Body: { code: string } }>,
+    reply: FastifyReply,
+  ) {
+    return this.verifySudoMethod(request, reply, request.params.channel, request.body.code);
+  }
+
+  private async verifySudoMethod(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    method: string,
+    code: string,
+  ) {
     if (!this.isChannel(method)) {
       return reply.code(400).send({ error: "Unsupported verification channel" });
     }
 
     if (!request.userId) throw new UnauthorizedError("Access token missing");
 
-    await this.authService.verifySudoMethod(request.userId, request.body.code, method);
+    await this.authService.verifySudoMethod(request.userId, code, method);
 
     if (!request.sessionId) throw new UnauthorizedError("Session missing");
     const sudoToken = await this.accessTokenService.create({
@@ -342,11 +372,13 @@ export class AuthController {
       userId: string;
       sessionId: string;
     };
+    const user = await this.userService.findById(session.userId);
 
     return {
       valid: true,
       userId: session.userId,
       sessionId: session.sessionId,
+      role: user.role === "admin" ? user.adminRole ?? user.role : user.role,
     };
   }
 

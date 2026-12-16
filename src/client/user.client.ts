@@ -106,6 +106,31 @@ export class UserClient {
     if (!response.ok) await this.throwResponseError(response, "updating the user profile");
     return response.json();
   }
+
+  async activateSellerRole(userId: string): Promise<void> {
+    const token = process.env["INTERNAL_SERVICE_TOKEN"];
+    if (!token) throw new ExternalServiceError("user", "activating the seller role");
+
+    let response: Response;
+    try {
+      response = await fetch(
+        `${this.baseUrl}/internal/users/${encodeURIComponent(userId)}/role`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "x-internal-service-token": token,
+          },
+          body: JSON.stringify({ role: "seller" }),
+          signal: AbortSignal.timeout(5000),
+        },
+      );
+    } catch {
+      throw new ExternalServiceError("user", "activating the seller role");
+    }
+
+    if (!response.ok) await this.throwResponseError(response, "activating the seller role");
+  }
   
   async deleteUser(id: string): Promise<void> {
     const response = await fetch(
