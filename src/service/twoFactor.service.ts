@@ -65,7 +65,9 @@ export class TwoFactorService {
         if (Date.now() >= expiresAt) throw new TwoFactorSetupExpiredError();
     
         if (!/^\d{6}$/.test(code)) throw new InvalidTwoFactorCodeError(400);
-        const decryptedSecret = this.encryptionService.decrypt(setting.secret);
+        const encryptedSecret = setting.secretEncrypted;
+        if (!encryptedSecret) throw new TwoFactorSetupExpiredError();
+        const decryptedSecret = this.encryptionService.decrypt(encryptedSecret);
         const isValid = await verify({secret:decryptedSecret, token:code});
         if(!isValid) throw new InvalidTwoFactorCodeError(401);
 
@@ -80,7 +82,7 @@ export class TwoFactorService {
             ),
         );
 
-        await this.twoFactorRepository.update(userId, setting.secret, true);
+        await this.twoFactorRepository.update(userId, encryptedSecret, true);
 
         return {
             recoveryCodes
@@ -91,7 +93,8 @@ export class TwoFactorService {
         const setting = await this.twoFactorRepository.findByUserId(userId);
         if(!setting) throw new UserNotFoundError();
         if(!setting.enabled) throw new TwoFactorSetupExpiredError();
-        await this.twoFactorRepository.update(userId, setting.secret, false);
+        if (!setting.secretEncrypted) throw new TwoFactorSetupExpiredError();
+        await this.twoFactorRepository.update(userId, setting.secretEncrypted, false);
     }
 
     async regenerateRecoveryCodes(userId: string) {
@@ -131,7 +134,8 @@ export class TwoFactorService {
         const setting = await this.twoFactorRepository.findByUserId(userId);
         if (!setting?.enabled) throw new TwoFactorSetupExpiredError();
         if (!/^\d{6}$/.test(code)) throw new InvalidTwoFactorCodeError(400);
-        const secret = this.encryptionService.decrypt(setting.secret);
+        if (!setting.secretEncrypted) throw new TwoFactorSetupExpiredError();
+        const secret = this.encryptionService.decrypt(setting.secretEncrypted);
         if (!(await verify({ secret, token: code }))) throw new InvalidTwoFactorCodeError(401);
     }
 }
