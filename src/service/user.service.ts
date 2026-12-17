@@ -36,17 +36,17 @@ export class UserService {
       throw new UserAlreadyExists();
     }
 
+    if (!isStrongPassword(data.password)) {
+      throw new LowStrengthPasswordError();
+    }
+
     const user = await this.userClient.createUser({
       firstName: data.firstName,
       lastName: data.lastName,
       email: data.email ?? null,
       phone: data.phone ?? null,
     });
-    
-    if(!isStrongPassword(data.password)){
-      await this.deleteCreatedUser(user.id);
-      throw new LowStrengthPasswordError();
-    }
+
     try {
       const passwordHash = await argon2.hash(data.password);
 
@@ -61,13 +61,19 @@ export class UserService {
           role: "buyer"
         });
 
-      if (user.email) {
+      const verificationChannel = user.email
+        ? VerificationChannel.email
+        : VerificationChannel.phone;
+      const verificationDestination = user.email ?? user.phone;
+      if (verificationDestination) {
         await this.verificationCodeService.createVerificationCode(
           {
             userId: user.id,
-            channel: VerificationChannel.email,
-            destination: user.email,
-            purpose: VerificationPurpose.email_verification,
+            channel: verificationChannel,
+            destination: verificationDestination,
+            purpose: user.email
+              ? VerificationPurpose.email_verification
+              : VerificationPurpose.phone_verification,
           },
           tx,
         );
