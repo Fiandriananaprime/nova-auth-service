@@ -59,13 +59,23 @@ export class Authenticate {
       return reply.code(401).send({ error: "Unauthorized, no refresh token provided" });
     }
 
-    const session = await this.sessionRepository.findActiveWithRefreshTokens();
-    let matchedSession: (typeof session)[number] | undefined;
+    let matchedSession: Awaited<ReturnType<SessionRepository["findActiveById"]>> | undefined;
+    const separator = refreshToken.indexOf(".");
+    const candidateId = separator > 0 ? refreshToken.slice(0, separator) : null;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-    for (const candidate of session) {
-      if (candidate.refreshTokenHash && await argon2.verify(candidate.refreshTokenHash, refreshToken)) {
+    if (candidateId && uuidPattern.test(candidateId)) {
+      const candidate = await this.sessionRepository.findActiveById(candidateId);
+      if (candidate?.refreshTokenHash && await argon2.verify(candidate.refreshTokenHash, refreshToken)) {
         matchedSession = candidate;
-        break;
+      }
+    } else {
+      const sessions = await this.sessionRepository.findActiveWithRefreshTokens();
+      for (const candidate of sessions) {
+        if (candidate.refreshTokenHash && await argon2.verify(candidate.refreshTokenHash, refreshToken)) {
+          matchedSession = candidate;
+          break;
+        }
       }
     }
 

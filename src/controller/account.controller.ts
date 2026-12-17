@@ -84,7 +84,7 @@ export class AccountController {
         const userId = request.userId;
         if(!userId) throw new UnauthorizedError("Unauthorized");
         const sessionId = request.params.sessionId;
-        await this.sessionService.revokeSession(sessionId);
+        await this.sessionService.revokeSession(sessionId, userId);
         return reply.status(204).send();
     }
 

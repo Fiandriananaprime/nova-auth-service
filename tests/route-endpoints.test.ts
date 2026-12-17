@@ -14,6 +14,7 @@ vi.mock("../src/service/csrf.service.js", () => ({
 import { authRoute } from "../src/routes/auth.route.js";
 import { accountRoute } from "../src/routes/account.route.js";
 import { InternalRoute } from "../src/routes/internal.route.js";
+import { oauthRoute } from "../src/routes/oauth.route.js";
 import { Authenticate } from "../src/middleware/authenticate.middleware.js";
 
 const INTERNAL_TOKEN = "test-internal-service-token-with-more-than-32-bytes";
@@ -66,6 +67,7 @@ async function buildTestApp() {
   const sudo = new Authenticate(accessTokenService as any, sessionRepository as any, "sudo");
 
   authRoute(app, stubController as any, access, verification, { prefix: "/api" });
+  oauthRoute(app, stubController as any, { prefix: "/api" });
   accountRoute(app, stubController as any, access, sudo, { prefix: "/api" });
   InternalRoute(app, stubController as any, stubController as any, stubController as any, {
     prefix: "/internal",
@@ -103,6 +105,8 @@ describe("Auth service endpoint contract", () => {
       ["POST", "/api/auth/sudo/:channel/verify"],
       ["POST", "/api/auth/:channel/resend-verification"],
       ["POST", "/api/auth/admin-invitation/accept"],
+      ["GET", "/api/auth/oauth/:provider/start"],
+      ["GET", "/api/auth/oauth/:provider/callback"],
       ["GET", "/api/account/profile"],
       ["PATCH", "/api/account/profile"],
       ["POST", "/api/account/profile/verify"],

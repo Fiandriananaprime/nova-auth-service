@@ -47,7 +47,7 @@ function makeService(options: {
     findByUserId: vi.fn(async () => [session(), session({ id: "session-2" })]),
     revoke: vi.fn(async () => undefined),
     revokeAllByUserId: vi.fn(async () => true),
-    updateRefreshToken: vi.fn(async () => undefined),
+    updateRefreshToken: vi.fn(async () => true),
     ...options.sessionRepository,
   };
   const userRepository = {
@@ -94,9 +94,11 @@ describe("SessionService", () => {
     expect(await argon2.verify(created.refreshTokenHash, result.refreshToken)).toBe(true);
     expect(created.expiresAt.getTime()).toBeGreaterThanOrEqual(before + 7 * 24 * 60 * 60 * 1000 - 1000);
     expect(created.expiresAt.getTime()).toBeLessThan(before + 7 * 24 * 60 * 60 * 1000 + 5000);
+    expect(created.id).toBeTruthy();
+    expect(result.refreshToken.startsWith(`${created.id}.`)).toBe(true);
     expect(accessTokenService.create).toHaveBeenCalledWith({
       userId: "user-1",
-      sessionId: "session-1",
+      sessionId: created.id,
       role: "buyer",
       userName: "Jane Doe",
       purpose: "access",
@@ -173,15 +175,21 @@ describe("SessionService", () => {
     expect(sessions[0]).not.toHaveProperty("current");
   });
 
-  it("revokes a single active session and fails for unknown sessions", async () => {
+  it("revokes a single active owned session and fails for unknown or foreign sessions", async () => {
     const { service, sessionRepository } = makeService();
-    await service.revokeSession("session-1");
+    await service.revokeSession("session-1", "user-1");
     expect(sessionRepository.revoke).toHaveBeenCalledWith("session-1");
 
     sessionRepository.findActiveById.mockResolvedValue(null);
-    await expect(service.revokeSession("missing")).rejects.toThrow(
+    await expect(service.revokeSession("missing", "user-1")).rejects.toThrow(
       "Session not found or already revoked",
     );
+
+    sessionRepository.findActiveById.mockResolvedValue(session({ userId: "user-2" }));
+    await expect(service.revokeSession("session-1", "user-1")).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    expect(sessionRepository.revoke).toHaveBeenCalledTimes(1);
   });
 
   it("revokes all sessions and reports missing ones", async () => {
@@ -204,8 +212,9 @@ describe("SessionService", () => {
 
     expect(result.refreshToken).not.toBe(refreshToken);
     expect(sessionRepository.updateRefreshToken).toHaveBeenCalledOnce();
-    const [sessionId, nextHash] = sessionRepository.updateRefreshToken.mock.calls[0]!;
+    const [sessionId, expectedHash, nextHash] = sessionRepository.updateRefreshToken.mock.calls[0]!;
     expect(sessionId).toBe("session-1");
+    expect(expectedHash).toBe(refreshTokenHash);
     expect(await argon2.verify(nextHash, result.refreshToken)).toBe(true);
     expect(accessTokenService.create).toHaveBeenCalledWith(
       expect.objectContaining({ purpose: "access", sessionId: "session-1" }),
@@ -227,6 +236,39 @@ describe("SessionService", () => {
     await expect(inactive.service.refreshSession(refreshToken)).rejects.toBeInstanceOf(
       UnauthorizedError,
     );
+    expect(inactive.sessionRepository.updateRefreshToken).not.toHaveBeenCalled();
+  });
+
+  it("rejects a replayed refresh token when atomic rotation loses the race", async () => {
+    const refreshToken = "current-refresh-token";
+    const refreshTokenHash = await argon2.hash(refreshToken);
+    const matched = session({ id: "session-1", refreshTokenHash });
+    const { service, sessionRepository, accessTokenService } = makeService({
+      sessionRepository: {
+        findActiveWithRefreshTokens: vi.fn(async () => [matched]),
+        updateRefreshToken: vi.fn(async () => false),
+      },
+    });
+
+    await expect(service.refreshSession(refreshToken)).rejects.toBeInstanceOf(UnauthorizedError);
+    expect(accessTokenService.create).not.toHaveBeenCalled();
+    expect(sessionRepository.revoke).not.toHaveBeenCalled();
+  });
+
+  it("does not create a session when the user no longer exists", async () => {
+    const { service, sessionRepository } = makeService({
+      userRepository: { findById: vi.fn(async () => null) },
+    });
+    await expect(service.createSession({
+      userId: "missing",
+      ipAddress: "127.0.0.1",
+      device: "Desktop",
+      browser: "Chrome",
+      operatingSystem: "Windows",
+      location: "Antananarivo",
+      remember: false,
+    })).rejects.toBeInstanceOf(UserNotFoundError);
+    expect(sessionRepository.create).not.toHaveBeenCalled();
   });
 
   it("reports whether a session is active", async () => {

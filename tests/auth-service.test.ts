@@ -316,6 +316,26 @@ describe("AuthService admin invitation and password reset", () => {
     expect(await argon2.verify(passwordHash, "NewStrongPass1!")).toBe(true);
   });
 
+  it("rejects weak passwords on reset and sudo change before consuming codes or updating storage", async () => {
+    const user = baseUser();
+    const codeHash = await hashed("123456");
+    const reset = makeService({
+      user,
+      verification: { id: "v", codeHash, expiresAt: future(), attemptCount: 0, createdAt: new Date() },
+    });
+    await expect(
+      reset.service.resetPassword(user.id, "123456", "weak", "email"),
+    ).rejects.toBeInstanceOf(LowStrengthPasswordError);
+    expect(reset.verificationRepository.consume).not.toHaveBeenCalled();
+    expect(reset.userRepository.updatePassword).not.toHaveBeenCalled();
+
+    const sudo = makeService({ user });
+    await expect(
+      sudo.service.changePasswordFromSudo(user.id, "weak"),
+    ).rejects.toBeInstanceOf(LowStrengthPasswordError);
+    expect(sudo.userRepository.updatePassword).not.toHaveBeenCalled();
+  });
+
   it("uses the two-factor service when resetting through TOTP or a recovery code", async () => {
     const user = baseUser();
     const twoFactorService = { verifyTotpCode: vi.fn(), useRecoveryCode: vi.fn() };

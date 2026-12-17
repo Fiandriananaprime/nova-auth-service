@@ -22,6 +22,12 @@ import { TwoFactorRepository } from "./repository/twoFactor.repository.js";
 import { TwoFactorService } from "./service/twoFactor.service.js";
 import { SellerActivationController } from "./controller/seller-activation.controller.js";
 import { AdminAccountsInternalController } from "./controller/admin-accounts-internal.controller.js";
+import { OAuthAccountRepository } from "./repository/oauthAccount.repository.js";
+import { OAuthService } from "./service/oauth.service.js";
+import { RedisOAuthStateStore } from "./service/redisOAuthState.service.js";
+import { OAuthController } from "./controller/oauth.controller.js";
+import { oauthRoute } from "./routes/oauth.route.js";
+import { RedisLoginAttemptService } from "./service/redisLoginAttempt.service.js";
  
 
 export const routes = (app: FastifyInstance) => {
@@ -33,6 +39,7 @@ export const routes = (app: FastifyInstance) => {
   const verificationCodeRepository = new VerificationCodeRepository();
   const eventService = new EventService(outboxRepository);
   const twoFactorRepository = new TwoFactorRepository();
+  const oauthAccountRepository = new OAuthAccountRepository();
 
   // Service
   const accessTokenService = new AccessTokenService();
@@ -40,13 +47,27 @@ export const routes = (app: FastifyInstance) => {
   const verificationCodeService = new VerificationCodeService(verificationCodeRepository,eventService)
   const userService = new UserService(userRepository,InitiateClient(),verificationCodeService);
   const twoFactorService = new TwoFactorService(twoFactorRepository,userRepository);
-  const authService = new AuthService(userRepository, verificationCodeRepository,verificationCodeService,twoFactorService);
+  const loginAttemptService = new RedisLoginAttemptService();
+  const authService = new AuthService(
+    userRepository,
+    verificationCodeRepository,
+    verificationCodeService,
+    twoFactorService,
+    loginAttemptService,
+  );
+  const oauthService = new OAuthService(
+    oauthAccountRepository,
+    userRepository,
+    InitiateClient(),
+    new RedisOAuthStateStore(),
+  );
 
   // Controller
   const authController = new AuthController(userService, sessionService, authService, accessTokenService);
   const accountController = new AccountController(userService,sessionService,authService,twoFactorService);
   const sellerActivationController = new SellerActivationController(userService);
   const adminAccountsController = new AdminAccountsInternalController(userService);
+  const oauthController = new OAuthController(oauthService, sessionService);
 
   //Middleware
   const authenticateMiddleware = new Authenticate(accessTokenService,sessionRepository,"access")
@@ -55,6 +76,7 @@ export const routes = (app: FastifyInstance) => {
 
   //Routes
   authRoute(app, authController,authenticateMiddleware,verificationMiddleware, { prefix: "/api" });
+  oauthRoute(app, oauthController, { prefix: "/api" });
   accountRoute(app,accountController,authenticateMiddleware,sudoMiddleware,{prefix:"/api"});
   InternalRoute(app,authController,sellerActivationController,adminAccountsController,{prefix: "/internal"})
 };
