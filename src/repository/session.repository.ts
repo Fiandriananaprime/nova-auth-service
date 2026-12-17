@@ -1,10 +1,10 @@
-
 import { prisma } from "../database/prisma.js";
 import type { Session } from "../types/session.js";
 
 export class SessionRepository {
   async create(
     data: {
+      id?: string;
       userId: string;
       refreshTokenHash?: string;
       device?: string;
@@ -18,6 +18,7 @@ export class SessionRepository {
   ) {
     return prisma.userSession.create({
       data: {
+        ...(data.id ? { id: data.id } : {}),
         userId: data.userId,
         refreshTokenHash: data.refreshTokenHash ?? null,
         device: data.device ?? null ,
@@ -62,14 +63,20 @@ export class SessionRepository {
     });
   }
 
-  async updateRefreshToken(id: string, refreshTokenHash: string) {
-    return prisma.userSession.update({
-      where: { id },
+  async updateRefreshToken(id: string, expectedRefreshTokenHash: string, refreshTokenHash: string) {
+    const result = await prisma.userSession.updateMany({
+      where: {
+        id,
+        refreshTokenHash: expectedRefreshTokenHash,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
       data: {
         refreshTokenHash,
         lastActiveAt: new Date(),
       },
     });
+    return result.count === 1;
   }
 
   async revoke(id: string) {

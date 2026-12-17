@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import argon2 from "argon2";
 import { SessionRepository } from "../repository/session.repository.js";
 import { AccessTokenService } from "./accessToken.service.js";
@@ -41,7 +41,11 @@ export class SessionService {
     location: string;
     remember: boolean;
   }) {
-    const refreshToken = randomBytes(64).toString("hex");
+    const user = await this.userRepository.findById(data.userId);
+    if (!user) throw new UserNotFoundError();
+
+    const sessionId = randomUUID();
+    const refreshToken = `${sessionId}.${randomBytes(64).toString("hex")}`;
 
     const refreshTokenHash = await argon2.hash(refreshToken);
 
@@ -53,6 +57,7 @@ export class SessionService {
     );
 
     const session = await this.sessionRepository.create({
+      id: sessionId,
       userId: data.userId,
       refreshTokenHash,
       device: data.device,
@@ -63,9 +68,6 @@ export class SessionService {
       expiresAt,
       remember: data.remember,
     });
-
-    const user = await this.userRepository.findById(data.userId);
-    if (!user) throw new UserNotFoundError();
 
     const { accessToken, expiresIn } =
       await this.accessTokenService.create({
@@ -98,9 +100,11 @@ export class SessionService {
     return sessions;
   }
 
-  async revokeSession(sessionId: string) {
+  async revokeSession(sessionId: string, userId: string) {
     const session = await this.sessionRepository.findActiveById(sessionId);
-    if (!session) throw new Error("Session not found or already revoked");
+    if (!session || session.userId !== userId) {
+      throw new UnauthorizedError("Session not found or already revoked");
+    }
     await this.sessionRepository.revoke(sessionId);
   }
 
@@ -110,27 +114,44 @@ export class SessionService {
   }
 
   async refreshSession(refreshToken: string) {
-    const sessions = await this.sessionRepository.findActiveWithRefreshTokens();
-    let matchedSession: (typeof sessions)[number] | undefined;
+    let matchedSession: Awaited<ReturnType<SessionRepository["findActiveById"]>> | undefined;
+    const separator = refreshToken.indexOf(".");
+    const candidateId = separator > 0 ? refreshToken.slice(0, separator) : null;
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-    for (const session of sessions) {
-      if (session.refreshTokenHash && await argon2.verify(session.refreshTokenHash, refreshToken)) {
-        matchedSession = session;
-        break;
+    if (candidateId && uuidPattern.test(candidateId)) {
+      const candidate = await this.sessionRepository.findActiveById(candidateId);
+      if (candidate?.refreshTokenHash && await argon2.verify(candidate.refreshTokenHash, refreshToken)) {
+        matchedSession = candidate;
+      }
+    } else {
+      const sessions = await this.sessionRepository.findActiveWithRefreshTokens();
+      for (const session of sessions) {
+        if (session.refreshTokenHash && await argon2.verify(session.refreshTokenHash, refreshToken)) {
+          matchedSession = session;
+          break;
+        }
       }
     }
 
-    if (!matchedSession) {
+    if (!matchedSession || !matchedSession.refreshTokenHash) {
       throw new UserNotFoundError("Invalid refresh token");
     }
-
-    const nextRefreshToken = randomBytes(64).toString("hex");
-    const nextRefreshTokenHash = await argon2.hash(nextRefreshToken);
-    await this.sessionRepository.updateRefreshToken(matchedSession.id, nextRefreshTokenHash);
 
     const user = await this.userRepository.findById(matchedSession.userId);
     if (!user) throw new UserNotFoundError();
     if (user.status !== "active") throw new UnauthorizedError("Account is not active");
+
+    const nextRefreshToken = `${matchedSession.id}.${randomBytes(64).toString("hex")}`;
+    const nextRefreshTokenHash = await argon2.hash(nextRefreshToken);
+    const rotated = await this.sessionRepository.updateRefreshToken(
+      matchedSession.id,
+      matchedSession.refreshTokenHash,
+      nextRefreshTokenHash,
+    );
+    if (!rotated) {
+      throw new UnauthorizedError("Refresh token was already used or session is no longer active");
+    }
 
     const { accessToken, expiresIn } = await this.accessTokenService.create({
       userId: matchedSession.userId,

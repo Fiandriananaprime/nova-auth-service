@@ -21,6 +21,10 @@ import { UserNotFoundError } from "../errorHandler/UserError.js";
 import type { TwoFactorService } from "./twoFactor.service.js";
 import type { Channel } from "../types/verification.js";
 import { isStrongPassword } from "../utils/password-policy.js";
+import {
+  InMemoryLoginAttemptService,
+  type LoginAttemptService,
+} from "./loginAttempt.service.js";
 
 
 const RESEND_COOLDOWN_MS = 30_000;
@@ -32,32 +36,43 @@ export class AuthService {
     private readonly verificationRepository: VerificationCodeRepository,
     private readonly verificationCode: VerificationCodeService,
     private readonly twoFactorService?: TwoFactorService,
+    private readonly loginAttempts: LoginAttemptService = new InMemoryLoginAttemptService(),
   ) {}
 
   async login(data: {
     identifier: string;
     password: string;
   }) {
+    const identifier = data.identifier.trim();
+    const lookupIdentifier = identifier.includes("@") ? identifier.toLowerCase() : identifier;
+    await this.loginAttempts.assertAllowed(lookupIdentifier);
+
     let user;
-    if ( data.identifier.includes("@") ) {
-       user = await this.userRepository.findByEmail(data.identifier);
+    if (identifier.includes("@")) {
+      user = await this.userRepository.findByEmail(lookupIdentifier);
     } else {
-       user = await this.userRepository.findByPhone(data.identifier);
+      user = await this.userRepository.findByPhone(identifier);
     }
 
     if (!user) {
+      await this.loginAttempts.recordFailure(lookupIdentifier);
       throw new InvalidCredentialsError();
     }
-    if (user.status !== "active") throw new InvalidCredentialsError();
-    if (data.identifier.includes("@") && !user.emailVerified) throw new EmailNotVerifiedError();
-    if (!data.identifier.includes("@") && !user.phoneVerified) throw new PhoneNotVerifiedError();
+    if (user.status !== "active") {
+      await this.loginAttempts.recordFailure(lookupIdentifier);
+      throw new InvalidCredentialsError();
+    }
+    if (identifier.includes("@") && !user.emailVerified) throw new EmailNotVerifiedError();
+    if (!identifier.includes("@") && !user.phoneVerified) throw new PhoneNotVerifiedError();
 
-    const validPassword = await argon2.verify( user.password, data.password);
+    const validPassword = await argon2.verify(user.password, data.password);
 
     if (!validPassword) {
+      await this.loginAttempts.recordFailure(lookupIdentifier);
       throw new InvalidCredentialsError();
     }
 
+    await this.loginAttempts.clear(lookupIdentifier);
     const { password, ...safeUser } = user;
 
     return safeUser;
@@ -114,6 +129,8 @@ export class AuthService {
   }
 
   async resetPassword(userId: string, code: string, newPassword: string, channel: Channel) {
+    if (!isStrongPassword(newPassword)) throw new LowStrengthPasswordError();
+
     if (channel === "totp" || channel === "recovery_code") {
       const securityInfo = await this.userRepository.getSecurityInfo(userId);
       if (!securityInfo?.twoFactorSettings?.enabled) throw new InvalidCredentialsError();
@@ -182,9 +199,15 @@ export class AuthService {
       VerificationChannel.email,
       purpose,
     );
-    if(!verificationCode) throw new VerificationNotFound()
+    if (!verificationCode) throw new VerificationNotFound();
     if (verificationCode.expiresAt < new Date()) throw new ExpiredVerificationCode();
-    if (!(await argon2.verify(verificationCode.codeHash, code))) throw new InvalidVerificationCode();
+    if ((verificationCode.attemptCount ?? 0) >= 5) throw new VerificationRateLimitError();
+    if (!(await argon2.verify(verificationCode.codeHash, code))) {
+      if (!(await this.verificationRepository.incrementFailedAttempt(verificationCode.id))) {
+        throw new VerificationRateLimitError();
+      }
+      throw new InvalidVerificationCode();
+    }
     if (!(await this.verificationRepository.consume(verificationCode.id))) throw new VerificationNotFound();
   }
 
@@ -196,7 +219,13 @@ export class AuthService {
     );
     if (!verificationCode) throw new VerificationNotFound();
     if (verificationCode.expiresAt < new Date()) throw new ExpiredVerificationCode();
-    if (!(await argon2.verify(verificationCode.codeHash, code))) throw new InvalidVerificationCode();
+    if ((verificationCode.attemptCount ?? 0) >= 5) throw new VerificationRateLimitError();
+    if (!(await argon2.verify(verificationCode.codeHash, code))) {
+      if (!(await this.verificationRepository.incrementFailedAttempt(verificationCode.id))) {
+        throw new VerificationRateLimitError();
+      }
+      throw new InvalidVerificationCode();
+    }
     if (!(await this.verificationRepository.consume(verificationCode.id))) throw new VerificationNotFound();
   }
   
@@ -260,6 +289,7 @@ export class AuthService {
   }
 
   async changePasswordFromSudo(userId: string, newPassword: string) {
+    if (!isStrongPassword(newPassword)) throw new LowStrengthPasswordError();
     const user = await this.userRepository.findAccountById(userId);
     if (!user) throw new UserNotFoundError();
     if (await argon2.verify(user.password, newPassword)) return;

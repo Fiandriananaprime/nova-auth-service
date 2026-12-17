@@ -4,7 +4,10 @@ import { AuthService } from "../service/auth.service.js";
 import { SessionService } from "../service/session.service.js";
 import { parseUserAgent } from "../utils/user-agent.js";
 import { CsrfService } from "../service/csrf.service.js";
-import { UnauthorizedError } from "../errorHandler/InvalidCredentialError.js";
+import { InvalidCredentialsError, UnauthorizedError } from "../errorHandler/InvalidCredentialError.js";
+import { UserNotFoundError } from "../errorHandler/UserError.js";
+import { VerificationRateLimitError } from "../errorHandler/EmailNotVerified.js";
+import { randomBytes } from "node:crypto";
 import { VerificationChannel, VerificationPurpose } from "../types/verification.js";
 import type { Channel } from "../types/verification.js";
 import { ensureRedisConnection, redis } from "../database/redis.js";
@@ -116,9 +119,9 @@ export class AuthController {
   }
 
   async logout(request: FastifyRequest, reply: FastifyReply) {
-    if (!request.sessionId) throw new UnauthorizedError("Session missing");
+    if (!request.sessionId || !request.userId) throw new UnauthorizedError("Session missing");
 
-    await this.sessionService.revokeSession(request.sessionId);
+    await this.sessionService.revokeSession(request.sessionId, request.userId);
     await this.accessTokenService.revoke(request.cookies["access_token"] ?? "", "access");
     await new CsrfService().delete(request.sessionId);
 
@@ -131,28 +134,40 @@ export class AuthController {
   }
 
   async forgotPassword(request: FastifyRequest<{Body: {identifier: string; method?: Channel}}>, reply: FastifyReply) {
-    const identifier = request.body.identifier;
-    let user;
-    if (identifier.includes("@")) {
-      user = await this.userService.findByEmail(identifier);
-    } else {
-      user = await this.userService.findByPhone(identifier);
+    const identifier = request.body.identifier.trim();
+    let user: Awaited<ReturnType<UserService["findByEmail"]>> | null = null;
+    try {
+      user = identifier.includes("@")
+        ? await this.userService.findByEmail(identifier)
+        : await this.userService.findByPhone(identifier);
+    } catch (error) {
+      if (!(error instanceof UserNotFoundError)) throw error;
     }
-    if(!user) return reply.status(202).send({"message": "Password reset code has been sent."});
 
-    const methods = await this.authService.requestPasswordReset(user.userId, identifier, request.body.method);
-
-    const verificationSession = await this.sessionService.createVerificationSession(user.userId)
-
-    if(verificationSession.accessToken) {
-      reply.setCookie("verification_token",verificationSession.accessToken,{
-        httpOnly:true,
-        secure: process.env["NODE_ENV"] === "production",
-        sameSite:"lax",
-        path: "/"
-      })
+    let verificationSession: { accessToken?: string } | null = null;
+    if (user) {
+      try {
+        await this.authService.requestPasswordReset(user.userId, identifier, request.body.method);
+        verificationSession = await this.sessionService.createVerificationSession(user.userId);
+      } catch (error) {
+        const expected =
+          error instanceof InvalidCredentialsError ||
+          error instanceof UserNotFoundError ||
+          error instanceof VerificationRateLimitError;
+        if (!expected) throw error;
+      }
     }
-    return reply.status(202).send({ message: "Password reset request accepted.", methods });
+
+    const verificationToken = verificationSession?.accessToken ?? randomBytes(32).toString("hex");
+    reply.setCookie("verification_token", verificationToken, {
+      httpOnly: true,
+      secure: process.env["NODE_ENV"] === "production",
+      sameSite: "lax",
+      path: "/",
+    });
+    return reply.status(202).send({
+      message: "If an account exists, a password reset code has been sent.",
+    });
   }
 
   async resetPassword(request: FastifyRequest<{Body:{newPassword: string, code: string, channel: Channel}}>, reply: FastifyReply) {
@@ -161,6 +176,15 @@ export class AuthController {
     const { newPassword, code, channel } = request.body;
 
     await this.authService.resetPassword(userId, code, newPassword, channel);
+    try {
+      await this.sessionService.revokeAllSessions(userId);
+    } catch (error) {
+      if (!(error instanceof UserNotFoundError)) throw error;
+    }
+    reply
+      .clearCookie("verification_token", { path: "/" })
+      .clearCookie("access_token", { path: "/" })
+      .clearCookie("refresh_token", { path: "/auth" });
 
     return reply.status(200).send({ message: "Password reset successfully" });
   }
