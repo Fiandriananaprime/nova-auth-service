@@ -63,3 +63,8 @@ The Gateway is the public entry point. Keep this service private. User profile d
 ## CI
 
 GitHub Actions installs private dependencies, generates Prisma Client, builds TypeScript, and runs Vitest. Actions requires read access to the private NovaMarket npm packages.
+
+## Shared contracts
+
+- `@Fiandriananaprime/nova_api_type` is pinned to exact version `2.0.1` for shared API types.
+- Install with `npm ci` (read access to GitHub Packages required) and run `npm test -- --run`.
